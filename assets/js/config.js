@@ -91,10 +91,12 @@ App.DISCORD_CHANNELS = [
   { id: 'afwezigheid',    group: 'Team', hint: 'Elke afwezigheidsmelding, en of ze goedgekeurd is. Leeg = in #beheer-logs', fallback: 'beheer-logs' },
   { id: 'ledenlijst',     group: 'Team', hint: 'Eén bericht met het hele team (aanwezig / afwezig), wordt automatisch bijgewerkt' },
   { id: 'weekdoel',       group: 'Team', hint: 'Eén bericht per week met wie het weekdoel haalde, wordt bijgewerkt telkens iemand het haalt' },
-  { id: 'overzicht',      group: 'Team', hint: 'Eén bericht per week met hoeveel er al gemaakt is (totaal, per product, top 3, per dag), elke minuut bijgewerkt' }
+  { id: 'overzicht',      group: 'Team', hint: 'Eén bericht per week met hoeveel er al gemaakt is (totaal, per product, top 3, per dag), elke minuut bijgewerkt' },
+  { id: 'regels',         group: 'Team', hint: 'Eén bericht met de huisregels (met de banner), wordt bijgewerkt als je de regels aanpast' }
 ];
 
 // Huisregels: standaardtekst zolang de eigenaar niets anders opslaat (pagina Huisregels, instelling `rules`).
+// ⚠️ Dezelfde standaardtekst staat in schema.sql (_rules_default) voor het #regels-bericht in Discord.
 // Opmaak: '## titel' = nieuw blok, '- ' = regel, **vet**, gewone tekst = uitleg.
 App.HOUSE_RULES = { MAX: 8000, DEFAULT: `## 1. Gedrag
 - Je gedraagt je professioneel en vriendelijk tegen klanten en collega's, ook als een klant lastig doet.

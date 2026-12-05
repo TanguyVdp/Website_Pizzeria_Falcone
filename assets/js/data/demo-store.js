@@ -190,7 +190,12 @@
     try {
       const raw = U.storage.get(KEY);
       const parsed = raw && JSON.parse(raw);
-      if (parsed && parsed.version === VERSION) return parsed;
+      if (parsed && parsed.version === VERSION) {
+        // kanalen die later bijkwamen ook in oudere opgeslagen demodata
+        const ch = parsed.settings.discord.channels;
+        App.DISCORD_CHANNELS.forEach(c => { if (!(c.id in ch)) ch[c.id] = ''; });
+        return parsed;
+      }
     } catch (e) { /* kapotte data → opnieuw seeden */ }
     return null;
   }

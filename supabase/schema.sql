@@ -124,7 +124,7 @@ alter table discord_channels add column if not exists last_code    int;    -- an
 alter table discord_channels add column if not exists last_error   text;
 alter table discord_channels add column if not exists period       date;   -- weekdoel/overzicht: de week (maandag) van het bericht
 alter table discord_channels drop constraint if exists discord_channels_channel_check;
-alter table discord_channels add constraint discord_channels_channel_check check (channel in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht'));
+alter table discord_channels add constraint discord_channels_channel_check check (channel in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels'));
 
 -- afwezigheid: melden met periode + reden; wie personeel beheert keurt goed of af (afgekeurd telt niet als afwezig)
 create table if not exists absences (
@@ -640,6 +640,121 @@ begin
   return null;
 end $$;
 
+-- ---------- huisregels ----------
+-- ⚠️ zelfde standaardtekst als App.HOUSE_RULES.DEFAULT in assets/js/config.js (geldt zolang de eigenaar niets anders opslaat)
+create or replace function _rules_default() returns text
+language sql immutable as $f$ select $r$## 1. Gedrag
+- Je gedraagt je professioneel en vriendelijk tegen klanten en collega's, ook als een klant lastig doet.
+- Geen schelden, discriminatie of ruzie in de zaak. Problemen bespreek je met de leiding, niet met de klant erbij.
+- Geen wapens trekken in of rond de zaak.
+- In dienst help je klanten: niet AFK achter de toonbank.
+
+## 2. Outfit
+- In de zaak draag je altijd de outfit van Pizzeria Falcone. **De outfitcode volgt nog.**
+- In outfit vertegenwoordig je de zaak: niets illegaals in je werkkledij.
+
+## 3. Eten & drinken
+- Per dag mag je **5 eten en 5 drinken gratis** nemen, voor jezelf.
+- Niet voor vrienden of familie, en niet doorverkopen.
+- Wil je meer, dan betaal je de normale prijs.
+
+## 4. Voorraad & vending
+- Uit de vending of de voorraad neem je niets mee, behalve je gratis eten en drinken.
+- Telefoons, radio's of andere spullen meenemen is diefstal: **meteen ontslag**.
+
+## 5. Productie & portaal
+- Alles wat je maakt, voer je meteen en eerlijk in op het portaal.
+- Valse of opgeblazen invoer betekent ontslag, en je openstaande uitbetaling vervalt.
+- Volg de prioriteiten: **Urgent** eerst, **Niet maken** maak je niet.
+- Het weekdoel is **400 stuks**. Een keer niet halen is geen probleem; structureel niet halen betekent een gesprek.
+
+## 6. Geld & kassa
+- Alles loopt via de kassa. Je rekent de prijzen van de menukaart en geeft geen eigen kortingen zonder toestemming van de leiding.
+
+## 7. Afwezigheid
+- Ben je er niet, dan meld je dat op voorhand via het portaal (Afwezigheid).
+- Meer dan 7 dagen inactief zonder melding betekent een warn.
+
+## 8. Warns
+- Wie een regel overtreedt, krijgt een warn. Die vervalt na **14 dagen**.
+- 1 warn = rol **Warn 1**, 2 warns = **Warn 2**, de **3de warn = ontslag**.
+- Stelen, fraude met invoer of geweld tegen klanten betekent **meteen ontslag**, zonder warns.
+- Niet akkoord met een warn? Stuur een DM naar de eigenaar, niet in de publieke kanalen.$r$::text; $f$;
+
+-- de huisregels als Discord-bericht: één embed met de banner + één embed per blok ('## titel', '- regel', **vet**)
+create or replace function _regels_body() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_src text := coalesce((select rules from settings where id), _rules_default());
+  v_ts timestamptz := (select rules_ts from settings where id);
+  v_intro text := ''; v_titles text[] := '{}'; v_bodies text[] := '{}'; v_line text; v_i int; v_n int;
+  v_embeds jsonb; v_total int := 0; v_max int;
+begin
+  foreach v_line in array string_to_array(replace(v_src, E'\r', ''), E'\n') loop
+    v_line := trim(v_line);
+    if v_line = '' then continue; end if;
+    if v_line like '## %' then
+      v_titles := v_titles || trim(substr(v_line, 4)); v_bodies := v_bodies || ''::text;
+    else
+      v_line := case when v_line ~ '^[-*•]\s+' then '• ' || regexp_replace(v_line, '^[-*•]\s+', '') else v_line end;
+      v_n := cardinality(v_titles);
+      if v_n = 0 then v_intro := v_intro || case when v_intro = '' then '' else E'\n' end || v_line;
+      else v_bodies[v_n] := v_bodies[v_n] || case when v_bodies[v_n] = '' then '' else E'\n' end || v_line; end if;
+    end if;
+  end loop;
+  v_n := cardinality(v_titles);
+  -- Discord: max 10 embeds per bericht → wat erover gaat komt bij het 9de blok
+  while v_n > 9 loop
+    v_bodies[9] := v_bodies[9] || E'\n\n**' || v_titles[v_n] || E'**\n' || v_bodies[v_n];
+    v_titles := v_titles[1:v_n - 1]; v_bodies := v_bodies[1:v_n - 1]; v_n := v_n - 1;
+  end loop;
+  -- Discord: max 6000 tekens over alle embeds samen
+  for v_i in 1..v_n loop v_total := v_total + char_length(v_titles[v_i]) + char_length(v_bodies[v_i]); end loop;
+  v_max := case when v_total + char_length(v_intro) > 5200 then greatest(200, (5200 - least(char_length(v_intro), 600)) / greatest(v_n, 1)) else 4000 end;
+
+  v_embeds := jsonb_build_array(jsonb_build_object(
+    'title', '📜 Huisregels · Pizzeria Falcone',
+    'description', left(coalesce(nullif(v_intro, ''), 'Wie bij Pizzeria Falcone werkt, houdt zich aan deze regels. Wie een regel overtreedt, krijgt een warn: een warn vervalt na 14 dagen, de 3de warn betekent ontslag.'), 600),
+    'color', 11740702,
+    'image', jsonb_build_object('url', 'https://tanguyvdp.github.io/Website_Pizzeria_Falcone/assets/img/regels-banner.png')));
+  for v_i in 1..v_n loop
+    v_embeds := v_embeds || jsonb_build_object('title', left(v_titles[v_i], 250),
+      'description', left(coalesce(nullif(v_bodies[v_i], ''), '—'), v_max), 'color', 11740702);
+  end loop;
+  -- voetnoot onderaan het laatste blok
+  v_embeds := jsonb_set(v_embeds, array[(jsonb_array_length(v_embeds) - 1)::text, 'footer'], jsonb_build_object('text',
+    'Pizzeria Falcone · personeelsportaal' || case when v_ts is not null then ' · aangepast op ' || to_char(v_ts at time zone 'Europe/Brussels', 'DD/MM/YYYY') else '' end));
+  return jsonb_build_object('content', '', 'embeds', v_embeds, 'allowed_mentions', jsonb_build_object('parse', '[]'::jsonb));
+end $$;
+
+-- het regels-bericht in #regels plaatsen of bijwerken (enkel als er iets veranderde, tenzij p_force)
+create or replace function _regels_sync(p_force boolean default false) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_cid text; v_mid text; v_old text; v_body jsonb; v_hash text; v_status int; v_content text;
+begin
+  select channel_id, message_id, content_hash into v_cid, v_mid, v_old from discord_channels where channel = 'regels';
+  if v_cid is null or not exists (select 1 from discord_bot) then return; end if;
+  v_body := _regels_body();
+  v_hash := md5(v_body::text);
+  if not p_force and v_mid is not null and v_old = v_hash then return; end if;
+  if v_mid is not null then
+    select status, content into v_status, v_content from _discord_api('PATCH', '/channels/' || v_cid || '/messages/' || v_mid, v_body);
+    if v_status in (403, 404) then v_mid := null; end if;   -- bericht weg → nieuw plaatsen
+  end if;
+  if v_mid is null then
+    select status, content into v_status, v_content from _discord_api('POST', '/channels/' || v_cid || '/messages', v_body);
+    if v_status between 200 and 299 then v_mid := v_content::jsonb ->> 'id'; end if;
+  end if;
+  update discord_channels set
+    message_id = v_mid,
+    content_hash = case when v_status between 200 and 299 then v_hash end,
+    last_code = v_status, last_request = null, last_ts = now(),
+    last_error = case when v_status between 200 and 299 then null else left(v_content, 300) end
+  where channel = 'regels';
+exception when others then
+  null;   -- Discord mag een actie op de site nooit tegenhouden
+end $$;
+
 create or replace function _log(p_type text, p_actor uuid, p_text text, p_data jsonb default '{}') returns void
 language sql security definer set search_path = public as $$
   insert into logs (type, actor_id, text, data) values (p_type, p_actor, p_text, coalesce(p_data, '{}'));
@@ -717,6 +832,11 @@ begin
     end if;
     if r.channel in ('weekdoel', 'overzicht') then
       perform _week_msg_sync(r.channel, true);
+      v_n := v_n + 1;
+      continue;
+    end if;
+    if r.channel = 'regels' then
+      perform _regels_sync(true);
       v_n := v_n + 1;
       continue;
     end if;
@@ -1032,7 +1152,7 @@ begin
     end if;
     if jsonb_typeof(v_d -> 'channels') = 'object' then
       for v_k, v_v in select * from jsonb_each_text(v_d -> 'channels') loop
-        if v_k not in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht') then continue; end if;
+        if v_k not in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels') then continue; end if;
         v_v := trim(coalesce(v_v, ''));
         if v_v = '' then
           delete from discord_channels where channel = v_k;
@@ -1078,6 +1198,7 @@ begin
   if v_d is not null then perform _ledenlijst_sync(); end if;   -- nieuwe bot of nieuw kanaal → ledenlijst (opnieuw) plaatsen
   perform _weekdoel_sync();   -- ander weekdoel of nieuw kanaal → weekdoel-bericht bijwerken
   if v_d is not null then perform _overzicht_sync(); end if;   -- nieuw kanaal → weekoverzicht meteen plaatsen
+  if v_d is not null or p_patch ? 'rules' then perform _regels_sync(); end if;   -- nieuwe regels of nieuw kanaal → #regels bijwerken
   if v_roles or v_d ? 'token' then perform _warn_roles_sync_all(true); end if;   -- rollen (opnieuw) geven aan wie warns heeft
 end $$;
 
@@ -1362,6 +1483,8 @@ revoke execute on function _overzicht_sync(boolean) from public, anon, authentic
 revoke execute on function _week_msg_text(text, date, boolean) from public, anon, authenticated;
 revoke execute on function _week_msg_sync(text, boolean) from public, anon, authenticated;
 revoke execute on function _weekdoel_trigger() from public, anon, authenticated;
+revoke execute on function _regels_body() from public, anon, authenticated;
+revoke execute on function _regels_sync(boolean) from public, anon, authenticated;
 revoke execute on function _warn_roles_sync(uuid, boolean) from public, anon, authenticated;
 revoke execute on function _warn_roles_sync_all(boolean) from public, anon, authenticated;
 grant execute on function _is_member(), _can(text), _my_member() to authenticated;   -- nodig voor de leesregels

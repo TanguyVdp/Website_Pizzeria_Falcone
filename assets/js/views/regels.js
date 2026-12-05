@@ -82,6 +82,10 @@
             </section>`; }).join('') || C.empty('shield', 'Nog geen regels', canEdit ? 'Klik op Regels bewerken om ze toe te voegen.' : '')}
         </div>
 
+        ${C.dcChannel('regels', { cls: 'mt',
+          ok: 'De bot zet de regels (met de banner) in dit kanaal en werkt het bericht bij telkens je ze aanpast.',
+          missing: 'Dan zet de bot de regels (met de banner) in dat kanaal en werkt hij het bericht bij telkens je ze aanpast.' })}
+
         <div class="rules-foot mt">
           ${I('shield', 14)}<span class="grow">${blocks.length} ${U.plural(blocks.length, 'blok', 'blokken')} · ${total} ${U.plural(total, 'regel', 'regels')}
           ${st.rulesTs ? ` · laatst aangepast ${U.ts(st.rulesTs)}${st.rulesBy ? ' door ' + U.esc(L.memberName(st.rulesBy)) : ''}` : ''}</span>
@@ -89,6 +93,7 @@
         </div>`;
     },
     mount(el) {
+      C.mountDcChannel(el);
       el.addEventListener('click', e => { if (e.target.closest('[data-edit]')) editModal(); });
     }
   };
