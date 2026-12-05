@@ -90,7 +90,8 @@ App.DISCORD_CHANNELS = [
   { id: 'warns',          group: 'Team', hint: 'Elke warn (met een ping naar die persoon) en elke ingetrokken warn. Leeg = in #beheer-logs', fallback: 'beheer-logs' },
   { id: 'afwezigheid',    group: 'Team', hint: 'Elke afwezigheidsmelding, en of ze goedgekeurd is. Leeg = in #beheer-logs', fallback: 'beheer-logs' },
   { id: 'ledenlijst',     group: 'Team', hint: 'Eén bericht met het hele team (aanwezig / afwezig), wordt automatisch bijgewerkt' },
-  { id: 'weekdoel',       group: 'Team', hint: 'Eén bericht per week met wie het weekdoel haalde, wordt bijgewerkt telkens iemand het haalt' }
+  { id: 'weekdoel',       group: 'Team', hint: 'Eén bericht per week met wie het weekdoel haalde, wordt bijgewerkt telkens iemand het haalt' },
+  { id: 'overzicht',      group: 'Team', hint: 'Eén bericht per week met hoeveel er al gemaakt is (totaal, per product, top 3, per dag), elke minuut bijgewerkt' }
 ];
 
 // Afwezigheid (zoals bij Varrios): melden met periode + reden; wie personeel beheert keurt goed of af.

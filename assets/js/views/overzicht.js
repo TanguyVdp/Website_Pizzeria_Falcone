@@ -155,7 +155,11 @@
               <tfoot><tr><td>Totaal</td>${w4.map((w, i) => `<td class="r num ${i === 3 ? 'strong' : ''} ${i < 2 ? 'hide-sm' : ''}">${U.num(w.qty)}</td>`).join('')}</tr></tfoot>
             </table>` : C.empty('chart', 'Nog geen productie', 'Zodra er iets ingevoerd is, zie je hier per week wat er gemaakt werd.')}</div>
           </div>
-        </div>`;
-    }
+        </div>
+        ${C.dcChannel('overzicht', { cls: 'mt',
+          ok: 'Elke week één bericht met hoeveel er al gemaakt is (totaal, per product, top 3, per dag). De bot werkt het elke minuut bij.',
+          missing: 'Dan zet de bot daar elke week één bericht met hoeveel er al gemaakt is, en werkt het elke minuut bij.' })}`;
+    },
+    mount(el) { C.mountDcChannel(el); }
   };
 })(window.App);
