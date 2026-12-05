@@ -9,7 +9,7 @@
   const U = App.U;
   const KEY = App.CONFIG.STORAGE_KEY;
   const SKEY = KEY + '-sessie';
-  const VERSION = 6;
+  const VERSION = 7;
   const DAY = 864e5;
   const listeners = new Set();
   let db = null;
@@ -47,17 +47,17 @@
     ].map(([id, name, role, discordId, d]) => ({ id, name, role, discordId, joinedAt: at(d, 19), active: true, note: '' }));
 
     const products = [
-      ['margherita', 'Margherita', 'pizze', 'tomatensaus, mozzarella, verse basilicum', 30, 'urgent', 14, 80],
-      ['pepperoni', 'Pepperoni', 'pizze', 'pikante salami, mozzarella, oregano', 30, 'hoog', 31, 60],
-      ['pollo', 'Pollo', 'pizze', 'kip, mozzarella, rode ui, paprika', 30, 'normaal', 38, 50],
-      ['quattro', 'Quattro Formaggi', 'pizze', 'mozzarella, gorgonzola, parmigiano, fontina', 35, 'normaal', 27, 40],
-      ['lasagne', 'Lasagne Bolognese', 'piatti', 'het recept van Nonna Falcone', 35, 'hoog', 9, 40],
-      ['nachos', "Nacho's", 'stuzzichini', 'met gesmolten kaas en salsa', 20, 'laag', 64, 40],
-      ['tiramisu', 'Tiramisu', 'stuzzichini', 'mascarpone, espresso, cacao', 25, 'normaal', 22, 40],
-      ['cappuccino', 'Cappuccino', 'bevande', 'Italiaanse espresso met melkschuim', 15, 'urgent', 6, 60],
-      ['milkshake', 'Aardbeien Milkshake', 'bevande', 'verse aardbeien, vanille-ijs', 15, 'laag', 45, 30],
-      ['vodka', 'Energy Vodka', 'bevande', 'alleen voor volwassenen', 20, 'stop', 52, 30]
-    ].map(([id, name, cat, desc, pay, priority, stock, target], i) => ({ id, name, cat, desc, price: 100, pay, priority, stock, target, active: true, adult: id === 'vodka', order: i }));
+      ['margherita', 'Margherita', 'pizze', 'tomatensaus, mozzarella, verse basilicum', 60, 'urgent', 14],
+      ['pepperoni', 'Pepperoni', 'pizze', 'pikante salami, mozzarella, oregano', 60, 'hoog', 31],
+      ['pollo', 'Pollo', 'pizze', 'kip, mozzarella, rode ui, paprika', 60, 'normaal', 38],
+      ['quattro', 'Quattro Formaggi', 'pizze', 'mozzarella, gorgonzola, parmigiano, fontina', 60, 'normaal', 27],
+      ['lasagne', 'Lasagne Bolognese', 'piatti', 'het recept van Nonna Falcone', 60, 'hoog', 9],
+      ['nachos', "Nacho's", 'stuzzichini', 'met gesmolten kaas en salsa', 60, 'laag', 64],
+      ['tiramisu', 'Tiramisu', 'stuzzichini', 'mascarpone, espresso, cacao', 60, 'normaal', 22],
+      ['cappuccino', 'Cappuccino', 'bevande', 'Italiaanse espresso met melkschuim', 60, 'urgent', 6],
+      ['milkshake', 'Aardbeien Milkshake', 'bevande', 'verse aardbeien, vanille-ijs', 60, 'laag', 45],
+      ['vodka', 'Energy Vodka', 'bevande', 'alleen voor volwassenen', 60, 'stop', 52]
+    ].map(([id, name, cat, desc, pay, priority, stock], i) => ({ id, name, cat, desc, price: 100, pay, priority, stock, target: 0, active: true, adult: id === 'vodka', order: i }));
     const P = id => products.find(p => p.id === id);
 
     const entries = [], payouts = [], logs = [];
@@ -268,7 +268,7 @@
       if (s == null || t == null) fail('ONGELDIGE_VOORRAAD');
       if (s === p.stock && t === p.target) return;
       p.stock = s; p.target = t;
-      log('voorraad', `**${m.name}** zette de voorraad van **${p.name}** op ${s} / ${t}`, { productId, stock: s, target: t });
+      log('voorraad', `**${m.name}** zette de voorraad van **${p.name}** op ${s}`, { productId, stock: s, target: t });
       emit();
     },
     async setAnnouncement(text) {

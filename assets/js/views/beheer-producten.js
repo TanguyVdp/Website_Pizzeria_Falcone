@@ -5,7 +5,7 @@
 
   function productModal(p) {
     const isNew = !p;
-    p = p || { name: '', cat: 'pizze', desc: '', price: 100, pay: 25, target: 40, adult: false };
+    p = p || { name: '', cat: 'pizze', desc: '', price: 100, pay: 60, adult: false };
     C.modal({
       title: isNew ? 'Product toevoegen' : `${U.esc(p.name)} bewerken`,
       sub: isNew ? 'Het product verschijnt meteen bij het invoeren en op de menukaart.' : 'Nieuwe prijzen gelden voor nieuwe invoer. Oude invoer houdt de prijs van toen.',
@@ -13,8 +13,7 @@
       body: `
         <div class="form-grid">
           <div class="field full"><label>Naam</label><input class="input" name="name" maxlength="40" value="${U.esc(p.name)}" placeholder="bv. Calzone" required></div>
-          <div class="field"><label>Categorie</label><select class="input" name="cat">${App.CATEGORIES.map(c => `<option value="${c.id}" ${p.cat === c.id ? 'selected' : ''}>${c.label} — ${c.sub}</option>`).join('')}</select></div>
-          <div class="field"><label>Voorraaddoel</label><input class="input" name="target" type="number" min="0" value="${p.target}"><span class="hint">Hoeveel je ideaal op voorraad hebt</span></div>
+          <div class="field full"><label>Categorie</label><select class="input" name="cat">${App.CATEGORIES.map(c => `<option value="${c.id}" ${p.cat === c.id ? 'selected' : ''}>${c.label} — ${c.sub}</option>`).join('')}</select></div>
           <div class="field full"><label>Beschrijving <span class="muted">(menukaart)</span></label><input class="input" name="desc" maxlength="120" value="${U.esc(p.desc)}" placeholder="bv. tomatensaus, ham, champignons"></div>
           <div class="field"><label>Verkoopprijs</label><div class="input-affix"><span class="affix">€</span><input class="input" name="price" inputmode="decimal" value="${p.price}"></div><span class="hint">Wat de klant betaalt</span></div>
           <div class="field"><label>Uitbetaling per stuk</label><div class="input-affix"><span class="affix">€</span><input class="input" name="pay" inputmode="decimal" value="${p.pay}"></div><span class="hint">Wat de medewerker per gemaakt stuk krijgt</span></div>

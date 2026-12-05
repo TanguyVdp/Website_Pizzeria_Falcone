@@ -46,8 +46,8 @@
   C.empty = (icon, title, text = '') => `<div class="empty"><div class="e-ic">${I(icon, 24)}</div><h4>${title}</h4>${text ? `<p>${text}</p>` : ''}</div>`;
 
   C.stock = p => {
-    const pct = L.stockPct(p), tone = L.stockTone(p);
-    return `<div class="stock t-${tone}"><div class="bar"><i style="width:${pct}%"></i></div><div class="s-txt"><span>Voorraad <b>${U.num(p.stock)}</b> / ${U.num(p.target)}</span><span>${pct}%</span></div></div>`;
+    const tone = L.stockTone(p);
+    return `<div class="stock t-${tone}"><i class="s-dot"></i><span>${p.stock > 0 ? `Op voorraad <b>${U.num(p.stock)}</b>` : '<b>Niet op voorraad</b>'}</span></div>`;
   };
 
   C.itemsChips = items => `<div class="items-chips">${items.map(i => `<span><b>${i.qty}×</b> ${U.esc(i.name)}</span>`).join('')}</div>`;

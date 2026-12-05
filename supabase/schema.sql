@@ -307,7 +307,7 @@ begin
   if v_s not between 0 and 100000 or v_t not between 0 and 100000 then raise exception 'ONGELDIGE_VOORRAAD'; end if;
   if v_s = v_p.stock and v_t = v_p.target then return; end if;
   update products set stock = v_s, target = v_t where id = v_p.id;
-  perform _log('voorraad', v_me.id, '**' || v_me.name || '** zette de voorraad van **' || v_p.name || '** op ' || v_s || ' / ' || v_t,
+  perform _log('voorraad', v_me.id, '**' || v_me.name || '** zette de voorraad van **' || v_p.name || '** op ' || v_s,
                jsonb_build_object('productId', v_p.id, 'stock', v_s, 'target', v_t));
 end $$;
 
@@ -622,15 +622,15 @@ end $$;
 -- ============================================================
 insert into products (name, cat, description, price, pay, priority, target, adult, sort_order)
 select * from (values
-  ('Margherita',          'pizze',       'tomatensaus, mozzarella, verse basilicum',      100, 30, 'normaal', 60, false, 0),
-  ('Pepperoni',           'pizze',       'pikante salami, mozzarella, oregano',           100, 30, 'normaal', 60, false, 1),
-  ('Pollo',               'pizze',       'kip, mozzarella, rode ui, paprika',             100, 30, 'normaal', 50, false, 2),
-  ('Quattro Formaggi',    'pizze',       'mozzarella, gorgonzola, parmigiano, fontina',   100, 35, 'normaal', 40, false, 3),
-  ('Lasagne Bolognese',   'piatti',      'het recept van Nonna Falcone',                  100, 35, 'normaal', 40, false, 4),
-  ('Nacho''s',            'stuzzichini', 'met gesmolten kaas en salsa',                   100, 20, 'normaal', 40, false, 5),
-  ('Tiramisu',            'stuzzichini', 'mascarpone, espresso, cacao',                   100, 25, 'normaal', 40, false, 6),
-  ('Cappuccino',          'bevande',     'Italiaanse espresso met melkschuim',            100, 15, 'normaal', 60, false, 7),
-  ('Aardbeien Milkshake', 'bevande',     'verse aardbeien, vanille-ijs',                  100, 15, 'normaal', 30, false, 8),
-  ('Energy Vodka',        'bevande',     'alleen voor volwassenen',                       100, 20, 'normaal', 30, true,  9)
+  ('Margherita',          'pizze',       'tomatensaus, mozzarella, verse basilicum',      100, 60, 'normaal', 0, false, 0),
+  ('Pepperoni',           'pizze',       'pikante salami, mozzarella, oregano',           100, 60, 'normaal', 0, false, 1),
+  ('Pollo',               'pizze',       'kip, mozzarella, rode ui, paprika',             100, 60, 'normaal', 0, false, 2),
+  ('Quattro Formaggi',    'pizze',       'mozzarella, gorgonzola, parmigiano, fontina',   100, 60, 'normaal', 0, false, 3),
+  ('Lasagne Bolognese',   'piatti',      'het recept van Nonna Falcone',                  100, 60, 'normaal', 0, false, 4),
+  ('Nacho''s',            'stuzzichini', 'met gesmolten kaas en salsa',                   100, 60, 'normaal', 0, false, 5),
+  ('Tiramisu',            'stuzzichini', 'mascarpone, espresso, cacao',                   100, 60, 'normaal', 0, false, 6),
+  ('Cappuccino',          'bevande',     'Italiaanse espresso met melkschuim',            100, 60, 'normaal', 0, false, 7),
+  ('Aardbeien Milkshake', 'bevande',     'verse aardbeien, vanille-ijs',                  100, 60, 'normaal', 0, false, 8),
+  ('Energy Vodka',        'bevande',     'alleen voor volwassenen',                       100, 60, 'normaal', 0, true,  9)
 ) as v(name, cat, description, price, pay, priority, target, adult, sort_order)
 where not exists (select 1 from products);

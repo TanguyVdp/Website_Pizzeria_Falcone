@@ -9,7 +9,7 @@
       const db = store.db;
       const ann = db.settings.announcement;
       const counts = Object.fromEntries(App.PRIORITIES.map(p => [p.id, db.products.filter(x => x.active && x.priority === p.id).length]));
-      const low = db.products.filter(p => p.active && p.priority !== 'stop' && L.stockPct(p) < 30);
+      const low = db.products.filter(p => p.active && p.priority !== 'stop' && p.stock < L.LOW_STOCK);
 
       return `
         ${C.pageHead({
@@ -40,18 +40,17 @@
         </div>
 
         <div class="card mt">
-          ${C.cardHead('Per product', 'Klik op een prioriteit om ze meteen te wijzigen. Voorraad en doel pas je aan door het getal te veranderen.', '', 'box')}
+          ${C.cardHead('Per product', 'Klik op een prioriteit om ze meteen te wijzigen. De voorraad pas je aan door het getal te veranderen.', '', 'box')}
           <div class="table-wrap"><table class="tbl">
-            <thead><tr><th>Product</th><th>Voorraad</th><th style="width:96px">Op voorraad</th><th style="width:96px">Doel</th><th>Prioriteit</th></tr></thead>
+            <thead><tr><th>Product</th><th>Voorraad</th><th style="width:110px">Aantal</th><th>Prioriteit</th></tr></thead>
             <tbody>
               ${L.productsByCat().map(g => `
-                <tr class="group"><td colspan="5">${g.cat.label}<span class="script">${g.cat.sub}</span></td></tr>
+                <tr class="group"><td colspan="4">${g.cat.label}<span class="script">${g.cat.sub}</span></td></tr>
                 ${g.items.map(p => `
                   <tr class="${p.active ? '' : 'dim'}">
                     <td><div class="cell-title">${U.esc(p.name)}${p.adult ? C.tag18() : ''}</div><div class="cell-sub">${p.active ? U.eur(p.pay) + ' per stuk' : 'Niet op de kaart'}</div></td>
                     <td style="min-width:160px">${C.stock(p)}</td>
                     <td><input class="input sm num" type="number" min="0" data-stock="${p.id}" value="${p.stock}"></td>
-                    <td><input class="input sm num" type="number" min="0" data-target="${p.id}" value="${p.target}"></td>
                     <td><div class="prio-pick">${App.PRIORITIES.map(x => `<button class="t-${x.tone} ${p.priority === x.id ? 'on' : ''}" data-prio="${x.id}" data-id="${p.id}" title="${x.hint}">${I(x.icon, 12)}${x.label}</button>`).join('')}</div></td>
                   </tr>`).join('')}`).join('')}
             </tbody>
@@ -76,7 +75,6 @@
       el.addEventListener('change', e => {
         const t = e.target;
         if (t.matches('[data-stock]')) App.run(() => store.setStock(t.dataset.stock, { stock: Number(t.value) }), 'Voorraad bijgewerkt');
-        if (t.matches('[data-target]')) App.run(() => store.setStock(t.dataset.target, { target: Number(t.value) }), 'Doel bijgewerkt');
       });
     }
   };

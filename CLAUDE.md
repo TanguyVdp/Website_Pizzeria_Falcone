@@ -32,7 +32,7 @@ m7/m8 shopmedewerker, m9–m14 kok). Geen leeftijden in de demodata: de repo is 
 
 ## Datamodel (JS ↔ SQL in `supabase/schema.sql`)
 - `members` { id, name, discordId, role, active, joinedAt, note } — inloggen = Discord-ID uit `auth.identities` matcht `discord_id`.
-- `products` { id, name, cat, desc, price (verkoop), pay (uitbetaling per stuk), priority, stock, target, active, adult, order }
+- `products` { id, name, cat, desc, price (verkoop), pay (uitbetaling per stuk), priority, stock, target (niet meer gebruikt in de UI), active, adult, order }
 - `entries` { id, memberId, ts, items: [{ productId, name, qty, pay }], note, payoutId } — `name` en `pay` zijn een
   momentopname (jsonb), zodat prijswijzigingen oude invoer niet veranderen.
 - `payouts` { id, memberId, ts, qty, amount, entryIds, byId }

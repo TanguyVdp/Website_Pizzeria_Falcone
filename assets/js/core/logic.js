@@ -72,13 +72,14 @@
     return { date: d, qty: s.qty, amount: s.amount, today: U.dkey(d) === U.dkey(Date.now()) };
   });
 
-  L.stockPct = p => p.target ? Math.max(0, Math.min(100, Math.round(p.stock / p.target * 100))) : 100;
-  L.stockTone = p => { const pct = L.stockPct(p); return pct < 30 ? 'red' : pct < 70 ? 'gold' : 'green'; };
+  // voorraad: 0 = op (rood), minder dan LOW_STOCK = bijna op (goud)
+  L.LOW_STOCK = 10;
+  L.stockTone = p => p.stock <= 0 ? 'red' : p.stock < L.LOW_STOCK ? 'gold' : 'green';
 
   // wat moet er gemaakt worden: prioriteit eerst, dan laagste voorraad
   L.todo = () => db().products
     .filter(p => p.active && p.priority !== 'stop')
-    .sort((a, b) => L.prioRank(a.priority) - L.prioRank(b.priority) || L.stockPct(a) - L.stockPct(b));
+    .sort((a, b) => L.prioRank(a.priority) - L.prioRank(b.priority) || a.stock - b.stock);
 
   L.productsByCat = (onlyActive = false) => App.CATEGORIES.map(c => ({
     cat: c,
