@@ -56,7 +56,7 @@
   }
 
   /* ---------- database-rij → zelfde vorm als de demo-store ---------- */
-  const mapMember = m => ({ id: m.id, name: m.name, discordId: m.discord_id, role: m.role, active: m.active, joinedAt: t(m.joined_at), note: m.note || '' });
+  const mapMember = m => ({ id: m.id, name: m.name, discordId: m.discord_id || '', role: m.role, active: m.active, joinedAt: t(m.joined_at), note: m.note || '' });
   const mapProduct = p => ({
     id: p.id, name: p.name, cat: p.cat, desc: p.description || '', price: num(p.price), pay: num(p.pay),
     priority: p.priority, stock: p.stock, target: p.target, active: p.active, adult: p.adult, order: p.sort_order

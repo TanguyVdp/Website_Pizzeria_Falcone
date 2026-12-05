@@ -23,13 +23,14 @@ create extension if not exists pg_net;   -- om berichten naar Discord te sturen 
 create table if not exists members (
   id         uuid primary key default gen_random_uuid(),
   name       text not null check (char_length(name) between 2 and 40),
-  discord_id text not null unique check (discord_id ~ '^\d{17,20}$'),
+  discord_id text unique check (discord_id ~ '^\d{17,20}$'),   -- leeg = staat al in de lijst, kan nog niet inloggen
   role       text not null default 'kok'
              check (role in ('eigenaar', 'mede-eigenaar', 'manager', 'leverancier', 'shopmedewerker', 'kok')),
   active     boolean not null default true,
   note       text not null default '',
   joined_at  timestamptz not null default now()
 );
+alter table members alter column discord_id drop not null;   -- oudere installaties: Discord-ID mag (voorlopig) leeg zijn
 
 create table if not exists products (
   id          uuid primary key default gen_random_uuid(),
@@ -497,14 +498,15 @@ end $$;
 create or replace function fn_save_member(p_id uuid, p_name text, p_discord_id text, p_role text, p_note text) returns members
 language plpgsql security definer set search_path = public, auth as $$
 declare
-  v_me members := _need('personeel'); v_name text := _clean(p_name); v_discord text := trim(coalesce(p_discord_id, ''));
+  v_me members := _need('personeel'); v_name text := _clean(p_name); v_discord text := nullif(trim(coalesce(p_discord_id, '')), '');
   v_role text := case when p_role in ('eigenaar', 'mede-eigenaar', 'manager', 'leverancier', 'shopmedewerker', 'kok') then p_role else 'kok' end;
   v_owner boolean := 'instellingen' = any(_perms(v_me.role));
   v_t members; v_new members; v_changes text[] := '{}';
 begin
   if char_length(v_name) not between 2 and 40 then raise exception 'ONGELDIGE_NAAM'; end if;
+  -- Discord-ID mag leeg blijven (dan kan die persoon nog niet inloggen)
   if v_discord !~ '^\d{17,20}$' then raise exception 'ONGELDIG_DISCORD_ID'; end if;
-  if exists (select 1 from members where discord_id = v_discord and id is distinct from p_id) then raise exception 'DISCORD_AL_GEBRUIKT'; end if;
+  if v_discord is not null and exists (select 1 from members where discord_id = v_discord and id is distinct from p_id) then raise exception 'DISCORD_AL_GEBRUIKT'; end if;
   -- alleen wie instellingen-recht heeft (eigenaar / mede-eigenaar) mag iemand eigenaar maken
   if v_role = 'eigenaar' and not v_owner then raise exception 'GEEN_RECHT'; end if;
 
@@ -516,7 +518,9 @@ begin
        and (select count(*) from members where role = 'eigenaar' and active) <= 1 then raise exception 'EIGENAAR'; end if;
     if v_t.role <> v_role then v_changes := v_changes || ('rol ' || _role_label(v_t.role) || ' → ' || _role_label(v_role)); end if;
     if v_t.name <> v_name then v_changes := v_changes || ('naam → ' || v_name); end if;
-    if v_t.discord_id <> v_discord then v_changes := v_changes || 'Discord-ID aangepast'::text; end if;
+    if v_t.discord_id is distinct from v_discord then
+      v_changes := v_changes || (case when v_t.discord_id is null then 'Discord-ID ingevuld' when v_discord is null then 'Discord-ID gewist' else 'Discord-ID aangepast' end);
+    end if;
     update members set name = v_name, discord_id = v_discord, role = v_role, note = left(trim(coalesce(p_note, '')), 140)
       where id = p_id returning * into v_new;
     perform _log('personeel', v_me.id, '**' || v_me.name || '** wijzigde **' || v_name || '**'

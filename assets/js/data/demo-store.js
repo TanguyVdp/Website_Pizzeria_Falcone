@@ -371,8 +371,9 @@
       const name = cleanName(data.name);
       if (name.length < 2 || name.length > 40) fail('ONGELDIGE_NAAM');
       const discordId = String(data.discordId || '').trim();
-      if (!App.RULES.DISCORD_ID.test(discordId)) fail('ONGELDIG_DISCORD_ID');
-      if (db.members.some(x => x.id !== data.id && x.discordId === discordId)) fail('DISCORD_AL_GEBRUIKT');
+      // Discord-ID mag leeg blijven (dan kan die persoon nog niet inloggen)
+      if (discordId && !App.RULES.DISCORD_ID.test(discordId)) fail('ONGELDIG_DISCORD_ID');
+      if (discordId && db.members.some(x => x.id !== data.id && x.discordId === discordId)) fail('DISCORD_AL_GEBRUIKT');
       const role = App.ROLES.some(r => r.id === data.role) ? data.role : 'kok';
       // alleen wie instellingen-recht heeft (eigenaar) mag iemand eigenaar maken
       if (role === 'eigenaar' && !can('instellingen', m)) fail('GEEN_RECHT');
@@ -386,7 +387,7 @@
         const changes = [];
         if (t.role !== role) changes.push(`rol ${App.L.role(t.role).label} → ${App.L.role(role).label}`);
         if (t.name !== name) changes.push(`naam → ${name}`);
-        if (t.discordId !== discordId) changes.push('Discord-ID aangepast');
+        if (t.discordId !== discordId) changes.push(!t.discordId ? 'Discord-ID ingevuld' : !discordId ? 'Discord-ID gewist' : 'Discord-ID aangepast');
         Object.assign(t, { name, discordId, role, note });
         log('personeel', `**${m.name}** wijzigde **${name}**${changes.length ? ': ' + changes.join(', ') : ''}`, { memberId: t.id });
         emit();

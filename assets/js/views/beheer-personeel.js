@@ -9,12 +9,12 @@
     const roles = App.ROLES.filter(r => r.id !== 'eigenaar' || store.can('instellingen'));
     C.modal({
       title: isNew ? 'Persoon toevoegen' : `${U.esc(m.name)} bewerken`,
-      sub: isNew ? 'Na het toevoegen kan deze persoon meteen inloggen met Discord.' : '',
+      sub: isNew ? 'Met een Discord-ID kan deze persoon meteen inloggen. Zonder ID staat hij al in de lijst en vul je het later aan.' : '',
       submit: isNew ? 'Toevoegen' : 'Opslaan',
       body: `
         <div class="form-grid">
           <div class="field full"><label>Naam (zoals in-game)</label><input class="input" name="name" maxlength="40" value="${U.esc(m.name)}" placeholder="bv. Ivar S."></div>
-          <div class="field full"><label>Discord-ID</label><input class="input mono" name="discordId" inputmode="numeric" maxlength="20" value="${U.esc(m.discordId)}" placeholder="bv. 419283746501928374"><span class="hint">Enkel cijfers, 17 à 20 lang. Zie de uitleg rechts op de pagina.</span></div>
+          <div class="field full"><label>Discord-ID <span class="muted">(mag later)</span></label><input class="input mono" name="discordId" inputmode="numeric" maxlength="20" value="${U.esc(m.discordId)}" placeholder="bv. 419283746501928374"><span class="hint">Enkel cijfers, 17 à 20 lang. Zonder ID kan deze persoon nog niet inloggen.</span></div>
           <div class="field full"><label>Rol</label><select class="input" name="role">${roles.map(r => `<option value="${r.id}" ${m.role === r.id ? 'selected' : ''}>${r.label}${r.perms.length ? ' — ' + r.perms.join(', ') : ''}</option>`).join('')}</select></div>
           <div class="field full"><label>Notitie <span class="muted">(optioneel, enkel zichtbaar voor beheer)</span></label><input class="input" name="note" maxlength="140" value="${U.esc(m.note || '')}" placeholder="bv. werkt vooral 's avonds"></div>
         </div>`,
@@ -32,6 +32,7 @@
       const wk = L.week(0);
       const sorted = db.members.slice().sort((a, b) => L.roleRank(a.role) - L.roleRank(b.role) || a.name.localeCompare(b.name));
       const active = sorted.filter(m => m.active), inactive = sorted.filter(m => !m.active);
+      const noId = active.filter(m => !m.discordId).length;
       const roleCounts = App.ROLES.map(r => ({ r, n: active.filter(m => m.role === r.id).length }));
 
       const row = m => {
@@ -40,7 +41,9 @@
         const owner = m.role === 'eigenaar';
         return `<tr class="${m.active ? '' : 'dim'}">
           <td>${C.person(m, `Sinds ${U.date(m.joinedAt)}${m.note ? ' · ' + U.esc(m.note) : ''}`)}</td>
-          <td><div class="flex" style="gap:6px"><span class="mono">${U.esc(m.discordId)}</span><button class="btn btn-sm btn-icon btn-ghost" data-copy="${U.esc(m.discordId)}" title="Kopiëren">${I('copy', 13)}</button></div></td>
+          <td>${m.discordId
+            ? `<div class="flex" style="gap:6px"><span class="mono">${U.esc(m.discordId)}</span><button class="btn btn-sm btn-icon btn-ghost" data-copy="${U.esc(m.discordId)}" title="Kopiëren">${I('copy', 13)}</button></div>`
+            : `<button class="btn btn-sm" data-edit="${m.id}" title="Discord-ID invullen">${I('alert', 13)}ID invullen</button>`}</td>
           <td>${C.roleBadge(m.role)}</td>
           <td class="r num">${U.num(w.qty)}</td>
           <td class="r money">${open.amount ? U.eur(open.amount) : '<span class="muted">—</span>'}</td>
@@ -62,7 +65,7 @@
         })}
 
         <div class="card">
-          ${C.cardHead('Actief team', `${active.length} ${U.plural(active.length, 'persoon', 'personen')}`, '', 'users')}
+          ${C.cardHead('Actief team', `${active.length} ${U.plural(active.length, 'persoon', 'personen')}`, noId ? `<span class="pill t-gold">${noId} zonder Discord-ID · kunnen nog niet inloggen</span>` : '', 'users')}
           <div class="table-wrap"><table class="tbl">
             <thead><tr><th>Naam</th><th>Discord-ID</th><th>Rol</th><th class="r">Deze week</th><th class="r">Openstaand</th><th></th></tr></thead>
             <tbody>${active.map(row).join('')}</tbody>
