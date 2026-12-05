@@ -19,6 +19,7 @@
   const listeners = new Set();
   const t = v => (v ? Date.parse(v) : null);
   const num = v => (v == null ? 0 : Number(v));
+  let hasWeekGoal = true;
 
   // status: 'anon' (niet ingelogd) | 'setup' (nog niemand in de lijst) | 'unlinked' | 'inactive' | 'member'
   const auth = { status: 'anon', discordId: null, memberId: null, discordName: null };
@@ -95,6 +96,7 @@
       const roleStatus = {};
       Object.entries(ds.roleStatus || {}).forEach(([k, v]) => { roleStatus[k] = { code: v.code, error: v.error || null, ts: t(v.ts) }; });
       const s = data || {};
+      hasWeekGoal = !data || 'week_goal' in data;   // ontbreekt = schema.sql nog niet opnieuw gedraaid
       db.settings = {
         name: s.name || 'Pizzeria Falcone', tagline: s.tagline || '',
         undoMinutes: s.undo_minutes == null ? 15 : s.undo_minutes, gvlvPrice: num(s.gvlv_price),
@@ -280,6 +282,11 @@
     /* --- instellingen --- */
     async saveSettings(patch) {
       await act('fn_save_settings', { p_patch: patch });
+      // een oudere database slaat onbekende instellingen (bv. een nieuw kanaal) stil over → zeg dat dan duidelijk
+      const st = db.settings, pd = patch.discord || {};
+      const missed = Object.entries(pd.channels || {}).some(([k, v]) => String(v || '').trim() && st.discord.channels[k] !== String(v).trim())
+        || (patch.weekGoal !== undefined && !hasWeekGoal);
+      if (missed) throw new Error('DB_VEROUDERD');
       if (patch.discord) recheckDiscord();
     },
     /* --- afwezigheid --- */

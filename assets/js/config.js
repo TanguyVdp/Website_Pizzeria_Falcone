@@ -154,5 +154,6 @@ App.ERR = {
   REDEN_NODIG: 'Geef een duidelijke reden (minstens 3 tekens).',
   ZELF: 'Je kan jezelf geen warn geven.',
   ONGELDIG_ROL_ID: 'Een server- of rol-ID bestaat uit 17 tot 20 cijfers (rechtsklik → ID kopiëren).',
+  DB_VEROUDERD: 'De database kent dit nog niet. Draai de nieuwste supabase/schema.sql opnieuw in Supabase (SQL Editor → Run) en probeer opnieuw.',
   AL_INGESTELD: 'Het portaal is al opgestart: vraag de eigenaar om je toe te voegen.'
 };
