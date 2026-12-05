@@ -5,8 +5,9 @@
 -- Zonder Discord-ID: vul dat later in op de site bij Personeel → "ID invullen".
 -- Tot dan staat de persoon in de lijst maar kan hij nog niet inloggen.
 -- Wie al in de lijst staat (zelfde naam) wordt overgeslagen, dus opnieuw uitvoeren kan geen kwaad.
--- (Eerst schema.sql uitvoeren: daarin mag het Discord-ID leeg zijn.)
 -- ============================================================
+alter table members alter column discord_id drop not null;   -- Discord-ID mag (voorlopig) leeg zijn
+
 with nieuw as (
   insert into members (name, role)
   select v.name, v.role from (values
