@@ -88,7 +88,7 @@ App.DISCORD_CHANNELS = [
   { id: 'prioriteiten',   group: 'Logs', hint: 'Elke prioriteit die verandert (Urgent, Niet maken, …). Leeg = in #beheer-logs', fallback: 'beheer-logs' },
   { id: 'beheer-logs',    group: 'Logs', hint: 'Voorraad, producten, personeel en instellingen' },
   { id: 'warns',          group: 'Team', hint: 'Elke warn (met een ping naar die persoon) en elke ingetrokken warn. Leeg = in #beheer-logs', fallback: 'beheer-logs' },
-  { id: 'afwezigheid',    group: 'Team', hint: 'Elke afwezigheidsmelding, en of ze goedgekeurd is' },
+  { id: 'afwezigheid',    group: 'Team', hint: 'Elke afwezigheidsmelding, en of ze goedgekeurd is. Leeg = in #beheer-logs', fallback: 'beheer-logs' },
   { id: 'ledenlijst',     group: 'Team', hint: 'Eén bericht met het hele team (aanwezig / afwezig), wordt automatisch bijgewerkt' },
   { id: 'weekdoel',       group: 'Team', hint: 'Eén bericht per week met wie het weekdoel haalde, wordt bijgewerkt telkens iemand het haalt' }
 ];

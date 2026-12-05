@@ -647,7 +647,8 @@ begin
                              when 'warns' then 'elke warn (met een ping naar die persoon) en elke ingetrokken warn.'
                              else 'voorraad, producten, personeel en instellingen'
                                   || case when not exists (select 1 from discord_channels where channel = 'prioriteiten') then ', prioriteiten' else '' end
-                                  || case when not exists (select 1 from discord_channels where channel = 'warns') then ', warns' else '' end || '.' end,
+                                  || case when not exists (select 1 from discord_channels where channel = 'warns') then ', warns' else '' end
+                                  || case when not exists (select 1 from discord_channels where channel = 'afwezigheid') then ', afwezigheid' else '' end || '.' end,
          'color', 3046735,
          'timestamp', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
          'footer', jsonb_build_object('text', 'Pizzeria Falcone · personeelsportaal'))) is not null then
@@ -1113,8 +1114,8 @@ begin
   v_channel := case new.type when 'productie' then 'productie-logs' when 'verwijderd' then 'productie-logs'
                              when 'uitbetaling' then 'uitbetalingen' when 'afwezigheid' then 'afwezigheid'
                              when 'prioriteit' then 'prioriteiten' when 'warn' then 'warns' else 'beheer-logs' end;
-  -- #prioriteiten en #warns niet gekoppeld → dan in #beheer-logs (zelfde regel als App.DISCORD_CHANNELS.fallback)
-  if v_channel in ('prioriteiten', 'warns') and not exists (select 1 from discord_channels where channel = v_channel) then
+  -- #prioriteiten, #warns en #afwezigheid niet gekoppeld → dan in #beheer-logs (zelfde regel als App.DISCORD_CHANNELS.fallback)
+  if v_channel in ('prioriteiten', 'warns', 'afwezigheid') and not exists (select 1 from discord_channels where channel = v_channel) then
     v_channel := 'beheer-logs';
   end if;
   if not exists (select 1 from discord_channels where channel = v_channel) then return new; end if;

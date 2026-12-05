@@ -151,6 +151,24 @@
       const mijn = info.list.filter(a => a.memberId === me.id && a.to >= today);
       const mijnNu = info.now.find(a => a.memberId === me.id);
       const lijst = ui.tab === 'gepland' ? info.upcoming : info.past.slice(0, 15);
+      // (mede-)eigenaar: het Discord-kanaal voor afwezigheden meteen hier instellen
+      const dc = store.db.settings.discord, chId = dc.channels.afwezigheid || '', st = dc.status.afwezigheid;
+      const chOk = st && st.code >= 200 && st.code < 300, chErr = st && st.code != null && !chOk;
+      const dcCard = !store.can('instellingen') ? '' : `
+        <form class="card abs-dc ${chId ? 'mt' : ''}" data-dc autocomplete="off">
+          <div class="abs-dc-in">
+            <span class="abs-dc-ic">${I('discord', 18)}</span>
+            <div class="grow">
+              <div class="strong">Discord-kanaal ${C.chan('afwezigheid')} ${chId ? (chErr ? C.badge('Fout', 'red', 'alert', 'sm') : C.badge(chOk ? 'Werkt' : 'Gekoppeld', 'green', 'check', 'sm')) : C.badge('Niet gekoppeld', 'gold', '', 'sm')}</div>
+              <div class="cell-sub">${chId
+                ? (chErr ? 'Discord weigerde het laatste bericht (' + st.code + '). Kijk na of de bot dit kanaal mag zien en erin mag posten.' : 'Elke melding, goedkeuring en afkeuring komt automatisch in dit kanaal.')
+                : 'Plak het kanaal-ID (rechtsklik op het kanaal → Kanaal-ID kopiëren). Tot dan komen meldingen in #beheer-logs.'}
+                ${dc.bot ? '' : ' <b>Koppel eerst de bot bij Instellingen.</b>'}</div>
+            </div>
+            <input class="input mono" name="ch" inputmode="numeric" spellcheck="false" placeholder="kanaal-ID" value="${U.esc(chId)}">
+            <button class="btn btn-primary">${I('check', 15)}Opslaan</button>
+          </div>
+        </form>`;
 
       return `
         ${C.pageHead({
@@ -160,9 +178,10 @@
           actions: `<button class="btn btn-primary" data-melden>${I('plus', 16)}Afwezigheid melden</button>`
         })}
 
-        ${mijnNu ? `<div class="announce">${`<span class="a-ic">${I('calendar', 18)}</span>`}<div class="grow"><div class="a-title">Jij staat als afwezig</div><div class="a-text">${period(mijnNu)} · ${L.reason(mijnNu.reason).label}</div></div></div>` : ''}
+        ${chId ? '' : dcCard}
+        ${mijnNu ? `<div class="announce ${!chId && dcCard ? 'mt' : ''}">${`<span class="a-ic">${I('calendar', 18)}</span>`}<div class="grow"><div class="a-title">Jij staat als afwezig</div><div class="a-text">${period(mijnNu)} · ${L.reason(mijnNu.reason).label}</div></div></div>` : ''}
 
-        <div class="grid g-4 ${mijnNu ? 'mt' : ''}">
+        <div class="grid g-4 ${mijnNu || (!chId && dcCard) ? 'mt' : ''}">
           ${C.kpi({ label: 'Nu afwezig', value: U.num(afwezig.size), sub: afwezig.size ? [...afwezig].map(id => U.esc(L.memberName(id))).join(', ') : 'Iedereen is er', icon: 'calendar', tone: 'red' })}
           ${C.kpi({ label: 'Aanwezig vandaag', value: `${U.num(leden.filter(m => !afwezig.has(m.id)).length)}<small>/${leden.length}</small>`, sub: 'actieve collega\'s', icon: 'users', tone: 'green' })}
           ${C.kpi({ label: 'Komende 7 dagen', value: U.num(info.week.length), sub: U.plural(info.week.length, 'melding', 'meldingen'), icon: 'clock', tone: 'muted' })}
@@ -193,9 +212,17 @@
         <div class="card mt">
           ${C.cardHead('Alle meldingen', '', C.seg('absTab', [{ id: 'gepland', label: `Gepland (${info.upcoming.length})` }, { id: 'voorbij', label: `Afgelopen (${info.past.length})` }], ui.tab), 'list')}
           <div class="abs-list">${lijst.map(a => row(a, me, today, { review: boss && ui.tab === 'gepland' && a.status !== 'aangevraagd' })).join('') || C.empty('calendar', ui.tab === 'gepland' ? 'Niemand heeft iets gepland' : 'Nog niets afgelopen')}</div>
-        </div>`;
+        </div>
+        ${chId ? dcCard : ''}`;
     },
     mount(el, { me }) {
+      const dcForm = el.querySelector('[data-dc]');
+      if (dcForm) dcForm.addEventListener('submit', e => {
+        e.preventDefault();
+        const v = dcForm.querySelector('[name=ch]').value.trim();
+        if (v === (store.db.settings.discord.channels.afwezigheid || '')) return C.toast('Er is niets gewijzigd', 'red');
+        App.run(() => store.saveSettings({ discord: { channels: { afwezigheid: v } } }), v ? 'Kanaal **#afwezigheid** gekoppeld' : 'Kanaal **#afwezigheid** losgekoppeld');
+      });
       el.addEventListener('click', async e => {
         if (e.target.closest('[data-melden]')) return openMelden(me);
         const seg = e.target.closest('[data-seg="absTab"]');

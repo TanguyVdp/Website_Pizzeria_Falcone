@@ -658,6 +658,12 @@ select.input { padding-right: 32px; appearance: none; background-image: url("dat
 .abs-row.past { opacity: .62; }
 .abs-row.now { background: linear-gradient(90deg, var(--red-soft), transparent 70%); }
 .abs-row.is-afgekeurd .abs-dates { text-decoration: line-through; text-decoration-color: rgba(0, 0, 0, .25); }
+.abs-dc-in { display: flex; align-items: center; gap: 14px; padding: 14px 18px; flex-wrap: wrap; }
+.abs-dc-in .grow { min-width: 220px; }
+.abs-dc-in .strong { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.abs-dc-in .input { width: 230px; }
+.abs-dc-ic { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; background: #EEF0FF; color: #5865F2; flex: none; }
+@media (max-width: 640px) { .abs-dc-in .input { flex: 1; width: auto; } }
 .abs-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .abs-top b { margin-right: 2px; }
 .abs-dates { font-size: 13px; margin-top: 3px; color: var(--ink-2); }
