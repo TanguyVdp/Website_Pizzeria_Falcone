@@ -341,6 +341,9 @@ select.input { padding-right: 32px; appearance: none; background-image: url("dat
 .rank.r2 { background: linear-gradient(160deg, #EEE9E2, #C6BBAE); color: #5A4E42; border-color: #C6BBAE; }
 .rank.r3 { background: linear-gradient(160deg, #EDC6A0, #C08458); color: #5E3314; border-color: #C08458; }
 .me-row { background: #FFF7EA; }
+.rank-line { display: flex; align-items: flex-start; gap: 10px; margin: 4px 16px 16px; padding: 11px 14px; border-radius: 12px; background: #FFF7EA; border: 1px solid #F0DFC2; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
+.rank-line svg { flex: none; margin-top: 1px; color: var(--red); }
+.rank-line b { color: var(--ink); }
 
 .stock { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .stock .s-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tone); flex: none; }

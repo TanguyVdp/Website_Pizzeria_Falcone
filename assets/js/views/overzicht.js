@@ -16,6 +16,23 @@
       const series = L.daily(me.id, wk.from, 7);
       const board = L.leaderboard(wk.from, wk.to);
       const myRank = board.findIndex(r => r.memberId === me.id) + 1;
+      // hoe ver sta je van de plek boven je (of hoeveel voorsprong heb je als nummer 1)
+      const rankLine = (() => {
+        if (!board.length) return '';
+        const stuks = n => `<b>${U.num(n)} ${U.plural(n, 'stuk', 'stuks')}</b>`;
+        const who = r => `<b>${U.esc(r.member.name)}</b>`;
+        if (!myRank) return { icon: 'plus', text: `Je staat nog niet op de lijst. Voer iets in en je doet mee — plek ${board.length} heeft ${stuks(board[board.length - 1].qty)}.` };
+        const mine = board[myRank - 1];
+        if (myRank === 1) {
+          if (board.length === 1) return { icon: 'trophy', text: `Jij staat op <b>plek 1</b> met ${stuks(mine.qty)}. Niemand die je bijhoudt!` };
+          const lead = mine.qty - board[1].qty;
+          return { icon: 'trophy', text: lead ? `Jij staat op <b>plek 1</b> met ${stuks(lead)} voorsprong op ${who(board[1])}` : `Jij staat op <b>plek 1</b>, maar ${who(board[1])} staat gelijk. Blijf doorgaan!` };
+        }
+        const above = board[myRank - 2], gap = above.qty - mine.qty;
+        return { icon: 'arrowUp', text: gap
+          ? `Je staat op <b>plek ${myRank}</b> en bent ${stuks(gap)} verwijderd van plek ${myRank - 1} (${who(above)}).`
+          : `Je staat op <b>plek ${myRank}</b>, gelijk met ${who(above)}. Nog 1 stuk en je pakt plek ${myRank - 1}!` };
+      })();
       const feed = db.logs.filter(l => ['productie', 'uitbetaling', 'prioriteit'].includes(l.type)).slice(0, 7);
       const ann = db.settings.announcement;
       const lastPay = L.payouts(me.id)[0];
@@ -83,6 +100,7 @@
                   <div class="r"><div class="strong num">${U.num(r.qty)}</div><div class="cell-sub">stuks</div></div>
                 </div>`).join('') || C.empty('trophy', 'Nog geen productie', 'De eerste invoer van de week staat bovenaan.')}
             </div>
+            ${rankLine ? `<div class="rank-line">${I(rankLine.icon, 16)}<span>${rankLine.text}</span></div>` : ''}
           </div>
         </div>
 
