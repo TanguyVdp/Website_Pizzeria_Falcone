@@ -568,6 +568,10 @@ alter table logs             enable row level security;
 alter table settings         enable row level security;
 alter table discord_webhooks enable row level security;
 
+-- leesrecht expliciet geven (werkt ook als "Grant API access to new tables" uit stond bij het aanmaken)
+grant usage on schema public to anon, authenticated;
+grant select on members, products, entries, payouts, logs, settings to authenticated;
+
 -- lezen: enkel actieve personeelsleden. Schrijven: nooit rechtstreeks, enkel via fn_*.
 do $$
 declare t text;
