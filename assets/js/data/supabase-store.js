@@ -14,7 +14,7 @@
     auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'falcone-auth' }
   });
   const AFTER_LOGIN = 'falcone-after-login';   // pagina waar je was voor je naar Discord ging
-  const CHANNELS = ['productie-logs', 'uitbetalingen', 'beheer-logs'];
+  const CHANNELS = App.DISCORD_CHANNELS.map(c => c.id);
   const listeners = new Set();
   const t = v => (v ? Date.parse(v) : null);
   const num = v => (v == null ? 0 : Number(v));
@@ -22,7 +22,7 @@
   // status: 'anon' (niet ingelogd) | 'setup' (nog niemand in de lijst) | 'unlinked' | 'inactive' | 'member'
   const auth = { status: 'anon', discordId: null, memberId: null, discordName: null };
   const empty = () => ({
-    members: [], products: [], entries: [], payouts: [], logs: [],
+    members: [], products: [], entries: [], payouts: [], logs: [], absences: [],
     settings: { name: 'Pizzeria Falcone', tagline: '', undoMinutes: 15, gvlvPrice: 200, announcement: null, discord: { bot: false, botId: '', channels: Object.fromEntries(CHANNELS.map(c => [c, ''])), status: {} } }
   });
   let db = empty();
@@ -66,6 +66,10 @@
     items: (e.items || []).map(i => ({ productId: i.productId, name: i.name, qty: num(i.qty), pay: num(i.pay) }))
   });
   const mapPayout = p => ({ id: p.id, memberId: p.member_id, ts: t(p.ts), qty: p.qty, amount: num(p.amount), entryIds: p.entry_ids || [], byId: p.by_id });
+  const mapAbsence = a => ({
+    id: a.id, memberId: a.member_id, from: a.date_from, to: a.date_to, reason: a.reason, note: a.note || '',
+    status: a.status, reply: a.reply || '', reviewedBy: a.reviewed_by, ts: t(a.created_at)
+  });
   const mapLog = l => ({ id: l.id, ts: t(l.ts), type: l.type, actorId: l.actor_id, text: l.text, data: l.data || {} });
 
   const LOADERS = {
@@ -74,6 +78,8 @@
     entries: async () => { db.entries = (await all('entries', 'ts')).map(mapEntry); },
     payouts: async () => { db.payouts = (await all('payouts', 'ts')).map(mapPayout); },
     logs: async () => { db.logs = (await all('logs', 'ts', false, 1500)).map(mapLog); },
+    // tolerant: zolang de nieuwe schema.sql niet gelopen heeft, bestaat de tabel nog niet → gewoon leeg
+    absences: async () => { try { db.absences = (await all('absences', 'date_from')).map(mapAbsence); } catch (e) { db.absences = []; } },
     settings: async () => {
       const { data, error } = await sb.from('settings').select('*').eq('id', true).maybeSingle();
       if (error) throw new Error(errCode(error));
@@ -108,7 +114,10 @@
     fn_save_member: ['members', 'logs'],
     fn_set_member_active: ['members', 'logs'],
     fn_save_settings: ['settings', 'logs'],
-    fn_discord_test: ['settings']
+    fn_discord_test: ['settings'],
+    fn_add_absence: ['absences', 'logs'],
+    fn_review_absence: ['absences', 'logs'],
+    fn_delete_absence: ['absences', 'logs']
   };
 
   // Discord antwoordt pas na een paar seconden: daarna de status opnieuw ophalen
@@ -142,7 +151,7 @@
 
   /* ---------- live: wijzigingen van collega's ---------- */
   let channel = null, dirty = new Set(), timer = null;
-  const TABLE_LOADER = { members: 'members', products: 'products', entries: 'entries', payouts: 'payouts', logs: 'logs', settings: 'settings' };
+  const TABLE_LOADER = { members: 'members', products: 'products', entries: 'entries', payouts: 'payouts', logs: 'logs', settings: 'settings', absences: 'absences' };
   function startRealtime() {
     if (channel) return;
     channel = sb.channel('falcone-live');
@@ -261,6 +270,13 @@
       await act('fn_save_settings', { p_patch: patch });
       if (patch.discord) recheckDiscord();
     },
+    /* --- afwezigheid --- */
+    addAbsence: ({ memberId, from, to, reason, note }) => act('fn_add_absence', {
+      p_member: memberId || null, p_from: from || null, p_to: to || from || null, p_reason: reason || null, p_note: note || ''
+    }).then(r => (r ? mapAbsence(r) : null)),
+    reviewAbsence: (id, { status, reply } = {}) => act('fn_review_absence', { p_id: id, p_status: status || null, p_reply: reply === undefined ? null : reply }),
+    deleteAbsence: id => act('fn_delete_absence', { p_id: id }),
+
     async testDiscord() {
       const n = await act('fn_discord_test');
       recheckDiscord();

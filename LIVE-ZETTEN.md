@@ -75,7 +75,10 @@ De logs worden gepost door je eigen bot **Pizzeria Falcone**. Je gebruikt daarvo
    - Klik **Reset Token** → **Copy**.
 2. Op de site: **Instellingen** → **Discord-bot** → plak het token bij *1 · Bot-token* → **Opslaan**.
 3. Klik op **Bot uitnodigen**, kies je server en klik **Autoriseren**.
-4. Maak in Discord drie kanalen, bijvoorbeeld `#productie-logs`, `#uitbetalingen` en `#beheer-logs`.
+4. Maak in Discord de kanalen die je wil gebruiken:
+   - logs: `#productie-logs`, `#uitbetalingen`, `#beheer-logs`;
+   - team: `#afwezigheid` (elke melding + of ze goedgekeurd is) en `#ledenlijst` (één bericht met het hele team, dat de bot zelf bijwerkt).
+   - Zet `#ledenlijst` best op *alleen lezen* voor iedereen behalve de bot.
    - Zet **Ontwikkelaarsmodus** aan: Instellingen → Geavanceerd.
    - Rechtsklik op elk kanaal → **Kanaal-ID kopiëren** en plak het ID op de site.
 5. Klik **Opslaan** en daarna **Testbericht**.

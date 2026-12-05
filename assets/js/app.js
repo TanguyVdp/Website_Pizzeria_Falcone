@@ -21,6 +21,11 @@
       { id: 'mijn', label: 'Mijn productie', icon: 'chart', tab: 'Mijn' },
       { id: 'menukaart', label: 'Menukaart', icon: 'book' }
     ] },
+    { group: 'Team', items: [
+      { id: 'ledenlijst', label: 'Ledenlijst', icon: 'users' },
+      { id: 'afwezigheid', label: 'Afwezigheid', icon: 'calendar',
+        count: () => { const i = L.absInfo(); return store.can('personeel') ? (i.pending.length ? String(i.pending.length) : '') : ''; } }
+    ] },
     { group: 'Beheer', items: [
       { id: 'beheer/prioriteiten', label: 'Prioriteiten & voorraad', icon: 'flag', perm: 'beheer', tab: 'Beheer' },
       { id: 'beheer/producten', label: 'Producten & prijzen', icon: 'tag', perm: 'beheer' },

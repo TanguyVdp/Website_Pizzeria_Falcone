@@ -5,17 +5,24 @@
 -- Opnieuw uitvoeren kan geen kwaad: bestaande data blijft staan.
 --
 -- Wat zit erin:
---   1. tabellen (members, products, entries, payouts, logs, settings, discord_bot, discord_channels)
+--   1. tabellen (members, products, entries, payouts, logs, settings, absences, discord_bot, discord_channels)
 --   2. beveiliging: lezen kan enkel als actief personeelslid (inloggen met Discord),
 --      schrijven kan enkel via de functies hieronder — die controleren zelf de rechten
 --   3. alle acties van de site (fn_*), met dezelfde regels als de preview
 --   4. elke logregel gaat automatisch naar het juiste Discord-kanaal (via je eigen Discord-bot)
---   5. de producten van de menukaart als startdata
+--   5. afwezigheid + de ledenlijst in Discord (één bericht dat de bot zelf bijwerkt)
+--   6. de producten van de menukaart als startdata
 --
 -- ⚠️ De rollen/rechten staan ook in assets/js/config.js (App.ROLES) — hou ze gelijk (_perms).
 -- ============================================================
 
 create extension if not exists pg_net;   -- om berichten naar Discord te sturen (maakt schema "net")
+-- "http" = berichten kunnen bewerken (de ledenlijst); pg_cron = elk kwartier de ledenlijst nakijken (nieuwe dag).
+-- Lukt een van beide niet, dan werkt de rest gewoon; de site toont dan een fout bij #ledenlijst.
+do $$ begin
+  begin execute 'create extension if not exists http with schema extensions'; exception when others then raise notice 'http niet beschikbaar: %', sqlerrm; end;
+  begin execute 'create extension if not exists pg_cron with schema pg_catalog'; exception when others then raise notice 'pg_cron niet beschikbaar: %', sqlerrm; end;
+end $$;
 
 -- ============================================================
 -- 1. TABELLEN
@@ -101,11 +108,33 @@ create table if not exists discord_bot (
 );
 -- in welk Discord-kanaal elke soort log komt + het laatste verzoek (om te tonen of het aankwam)
 create table if not exists discord_channels (
-  channel      text primary key check (channel in ('productie-logs', 'uitbetalingen', 'beheer-logs')),
+  channel      text primary key,
   channel_id   text not null check (channel_id ~ '^\d{17,20}$'),
-  last_request bigint,
+  last_request bigint,        -- laatste bericht via pg_net (antwoord staat in net._http_response)
   last_ts      timestamptz
 );
+alter table discord_channels add column if not exists message_id   text;   -- ledenlijst: het bericht dat bijgewerkt wordt
+alter table discord_channels add column if not exists content_hash text;   -- ledenlijst: enkel bijwerken als er iets veranderde
+alter table discord_channels add column if not exists last_code    int;    -- antwoord van Discord (bij bewerken via "http")
+alter table discord_channels add column if not exists last_error   text;
+alter table discord_channels drop constraint if exists discord_channels_channel_check;
+alter table discord_channels add constraint discord_channels_channel_check check (channel in ('productie-logs', 'uitbetalingen', 'beheer-logs', 'afwezigheid', 'ledenlijst'));
+
+-- afwezigheid: melden met periode + reden; wie personeel beheert keurt goed of af (afgekeurd telt niet als afwezig)
+create table if not exists absences (
+  id          uuid primary key default gen_random_uuid(),
+  member_id   uuid not null references members(id) on delete cascade,
+  date_from   date not null,
+  date_to     date not null,
+  reason      text not null check (reason in ('vakantie', 'werk', 'ziek', 'familie', 'andere')),
+  note        text not null default '',
+  status      text not null default 'aangevraagd' check (status in ('aangevraagd', 'goedgekeurd', 'afgekeurd')),
+  reply       text not null default '',
+  reviewed_by uuid references members(id) on delete set null,
+  created_at  timestamptz not null default now(),
+  check (date_to >= date_from)
+);
+create index if not exists absences_member_idx on absences (member_id, date_from);
 -- oude koppeling via webhooks (vervangen door de bot)
 drop function if exists fn_webhook_channels();
 drop table if exists discord_webhooks;
@@ -200,6 +229,34 @@ $$;
 create or replace function _clean(p text) returns text
 language sql immutable as $$ select regexp_replace(trim(coalesce(p, '')), '\s+', ' ', 'g'); $$;
 
+create or replace function _role_emoji(p text) returns text
+language sql immutable as $$
+  select case p when 'eigenaar' then '👑' when 'mede-eigenaar' then '🤝' when 'manager' then '📋'
+                when 'leverancier' then '🚚' when 'shopmedewerker' then '🛒' when 'kok' then '👨‍🍳' else '•' end;
+$$;
+
+create or replace function _role_plural(p text) returns text
+language sql immutable as $$
+  select case p when 'eigenaar' then 'Eigenaars' when 'mede-eigenaar' then 'Mede-eigenaars' when 'manager' then 'Managers'
+                when 'leverancier' then 'Leveranciers' when 'shopmedewerker' then 'Shopmedewerkers' when 'kok' then 'Koks' else p end;
+$$;
+
+create or replace function _reason_label(p text) returns text
+language sql immutable as $$
+  select case p when 'vakantie' then 'Vakantie' when 'werk' then 'Werk / school' when 'ziek' then 'Ziek'
+                when 'familie' then 'Familie' when 'andere' then 'Andere' else p end;
+$$;
+
+-- vandaag in België (de server draait in UTC)
+create or replace function _today() returns date
+language sql stable as $$ select (now() at time zone 'Europe/Brussels')::date; $$;
+
+-- "za 06/12" (zoals de site)
+create or replace function _day_label(p date) returns text
+language sql immutable as $$
+  select (array['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za'])[extract(dow from p)::int + 1] || ' ' || to_char(p, 'DD/MM');
+$$;
+
 -- bot-ID uit het token halen (het eerste stuk van een bot-token is het ID in base64) → voor de uitnodigingslink
 create or replace function _discord_bot_id(p_token text) returns text
 language plpgsql immutable as $$
@@ -224,10 +281,94 @@ begin
     body := jsonb_build_object('embeds', jsonb_build_array(p_embed), 'allowed_mentions', jsonb_build_object('parse', '[]'::jsonb)),
     headers := jsonb_build_object('Content-Type', 'application/json', 'Authorization', 'Bot ' || v_token,
                                   'User-Agent', 'DiscordBot (https://tanguyvdp.github.io/Website_Pizzeria_Falcone/, 1.0)'));
-  update discord_channels set last_request = v_req, last_ts = now() where channel = p_channel;
+  update discord_channels set last_request = v_req, last_code = null, last_error = null, last_ts = now() where channel = p_channel;
   return v_req;
 exception when others then
   return null;   -- Discord mag een actie op de site nooit tegenhouden
+end $$;
+
+-- Discord-API synchroon aanroepen (extensie "http") — nodig om een bericht te bewerken (PATCH), wat pg_net niet kan.
+-- Geeft altijd iets terug: status 0 = Discord niet bereikt (content = de fout).
+create or replace function _discord_api(p_method text, p_path text, p_body jsonb, out status int, out content text)
+language plpgsql security definer set search_path = public, extensions as $$
+declare v_token text;
+begin
+  select token into v_token from discord_bot where id;
+  if v_token is null then status := 0; content := 'Geen bot gekoppeld'; return; end if;
+  begin perform extensions.http_set_curlopt('CURLOPT_TIMEOUT_MS', '5000'); exception when others then null; end;
+  select r.status, r.content into status, content
+    from extensions.http((
+      p_method, 'https://discord.com/api/v10' || p_path,
+      array[extensions.http_header('Authorization', 'Bot ' || v_token),
+            extensions.http_header('User-Agent', 'DiscordBot (https://tanguyvdp.github.io/Website_Pizzeria_Falcone/, 1.0)')],
+      'application/json', coalesce(p_body::text, '')
+    )::extensions.http_request) r;
+exception when others then
+  status := 0; content := sqlerrm;
+end $$;
+
+-- de ledenlijst als Discord-bericht (markdown). p_compact = zonder "aanwezig"-regels (als het te lang wordt)
+create or replace function _ledenlijst_text(p_compact boolean default false) returns text
+language plpgsql stable security definer set search_path = public as $$
+declare v_today date := _today(); v text := '## 🍕 Pizzeria Falcone · Ledenlijst'; g record; r record; v_total int := 0; v_afw int := 0;
+begin
+  for g in select role, count(*) as n from members where active group by role
+           order by array_position(array['eigenaar', 'mede-eigenaar', 'manager', 'leverancier', 'shopmedewerker', 'kok'], role) loop
+    v := v || E'\n\n**' || _role_emoji(g.role) || ' ' || case when g.n = 1 then _role_label(g.role) else _role_plural(g.role) end || '**';
+    for r in select m.name, m.discord_id,
+                    (select max(a.date_to) from absences a where a.member_id = m.id and a.status <> 'afgekeurd'
+                       and a.date_from <= v_today and a.date_to >= v_today) as tot
+             from members m where m.active and m.role = g.role order by lower(m.name) loop
+      v_total := v_total + 1;
+      v := v || E'\n' || r.name || case when r.discord_id is not null then ' · <@' || r.discord_id || '>' else '' end;
+      if r.tot is not null then
+        v_afw := v_afw + 1;
+        v := v || E'\n-# 🔴 afwezig t.e.m. ' || to_char(r.tot, 'DD/MM');
+      elsif not p_compact then
+        v := v || E'\n-# 🟢 aanwezig';
+      end if;
+    end loop;
+  end loop;
+  return v || E'\n\n-# ' || v_total || ' leden' || case when v_afw > 0 then ' · ' || v_afw || ' afwezig' else '' end
+           || ' · wordt automatisch bijgewerkt vanuit het personeelsportaal';
+end $$;
+
+-- het ledenlijst-bericht in #ledenlijst plaatsen of bijwerken (enkel als er iets veranderde, tenzij p_force)
+create or replace function _ledenlijst_sync(p_force boolean default false) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_cid text; v_mid text; v_old text; v_text text; v_hash text; v_body jsonb; v_status int; v_content text;
+begin
+  select channel_id, message_id, content_hash into v_cid, v_mid, v_old from discord_channels where channel = 'ledenlijst';
+  if v_cid is null or not exists (select 1 from discord_bot) then return; end if;
+  v_text := _ledenlijst_text();
+  if char_length(v_text) > 2000 then v_text := _ledenlijst_text(true); end if;
+  if char_length(v_text) > 2000 then v_text := left(v_text, 1995) || ' …'; end if;
+  v_hash := md5(v_text);
+  if not p_force and v_mid is not null and v_old = v_hash then return; end if;
+  v_body := jsonb_build_object('content', v_text, 'allowed_mentions', jsonb_build_object('parse', '[]'::jsonb));
+  if v_mid is not null then
+    select status, content into v_status, v_content from _discord_api('PATCH', '/channels/' || v_cid || '/messages/' || v_mid, v_body);
+    if v_status in (403, 404) then v_mid := null; end if;   -- bericht weg (of van een andere bot) → nieuw plaatsen
+  end if;
+  if v_mid is null then
+    select status, content into v_status, v_content from _discord_api('POST', '/channels/' || v_cid || '/messages', v_body);
+    if v_status between 200 and 299 then v_mid := v_content::jsonb ->> 'id'; end if;
+  end if;
+  update discord_channels set
+    message_id = v_mid,
+    content_hash = case when v_status between 200 and 299 then v_hash end,
+    last_code = v_status, last_request = null, last_ts = now(),
+    last_error = case when v_status between 200 and 299 then null else left(v_content, 300) end
+  where channel = 'ledenlijst';
+exception when others then
+  null;   -- Discord mag een actie op de site nooit tegenhouden
+end $$;
+
+create or replace function _ledenlijst_trigger() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _ledenlijst_sync();
+  return null;
 end $$;
 
 create or replace function _log(p_type text, p_actor uuid, p_text text, p_data jsonb default '{}') returns void
@@ -272,6 +413,10 @@ begin
   perform _need();
   select token into v_token from discord_bot where id;
   select coalesce(jsonb_object_agg(channel, channel_id), '{}') into v_ch from discord_channels;
+  -- bewerkt via "http" (ledenlijst): het antwoord staat er meteen
+  select coalesce(jsonb_object_agg(channel, jsonb_build_object('code', last_code, 'ts', last_ts, 'error', last_error)), '{}') into v_st
+    from discord_channels where last_code is not null and last_request is null;
+  -- verstuurd via pg_net: antwoord opzoeken
   begin
     for r in select c.channel, c.last_ts, h.status_code, h.error_msg, h.content
              from discord_channels c left join net._http_response h on h.id = c.last_request
@@ -292,11 +437,17 @@ declare v_me members := _need('instellingen'); v_n int := 0; r record;
 begin
   if not exists (select 1 from discord_bot) then raise exception 'GEEN_BOT'; end if;
   for r in select channel from discord_channels order by channel loop
+    if r.channel = 'ledenlijst' then
+      perform _ledenlijst_sync(true);
+      v_n := v_n + 1;
+      continue;
+    end if;
     if _discord_send(r.channel, jsonb_build_object(
          'title', '✅ Verbonden met het personeelsportaal',
          'description', '**' || v_me.name || '** testte de koppeling. Vanaf nu komen hier: '
            || case r.channel when 'productie-logs' then 'productie en verwijderde invoer.'
                              when 'uitbetalingen' then 'alle uitbetalingen.'
+                             when 'afwezigheid' then 'alle afwezigheidsmeldingen, en of ze goedgekeurd zijn.'
                              else 'prioriteiten, voorraad, producten, personeel en instellingen.' end,
          'color', 3046735,
          'timestamp', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
@@ -587,7 +738,7 @@ begin
     end if;
     if jsonb_typeof(v_d -> 'channels') = 'object' then
       for v_k, v_v in select * from jsonb_each_text(v_d -> 'channels') loop
-        if v_k not in ('productie-logs', 'uitbetalingen', 'beheer-logs') then continue; end if;
+        if v_k not in ('productie-logs', 'uitbetalingen', 'beheer-logs', 'afwezigheid', 'ledenlijst') then continue; end if;
         v_v := trim(coalesce(v_v, ''));
         if v_v = '' then
           delete from discord_channels where channel = v_k;
@@ -595,7 +746,8 @@ begin
         else
           if v_v !~ '^\d{17,20}$' then raise exception 'ONGELDIG_KANAAL'; end if;
           insert into discord_channels (channel, channel_id) values (v_k, v_v)
-            on conflict (channel) do update set channel_id = excluded.channel_id, last_request = null, last_ts = null
+            on conflict (channel) do update set channel_id = excluded.channel_id, last_request = null, last_ts = null,
+                                                message_id = null, content_hash = null, last_code = null, last_error = null
             where discord_channels.channel_id <> excluded.channel_id;
           if found then v_changes := v_changes || ('#' || v_k || ' gekoppeld'); end if;
         end if;
@@ -604,6 +756,74 @@ begin
   end if;
   perform _log('instelling', v_me.id, '**' || v_me.name || '** wijzigde de instellingen'
                || case when cardinality(v_changes) > 0 then ' · Discord: ' || array_to_string(v_changes, ', ') else '' end);
+  if v_d is not null then perform _ledenlijst_sync(); end if;   -- nieuwe bot of nieuw kanaal → ledenlijst (opnieuw) plaatsen
+end $$;
+
+-- ---------- afwezigheid ----------
+-- voor jezelf, of (met recht "personeel") voor iemand anders; wat de leiding meldt is meteen goedgekeurd
+create or replace function fn_add_absence(p_member uuid, p_from date, p_to date, p_reason text, p_note text default '') returns absences
+language plpgsql security definer set search_path = public, auth as $$
+declare
+  v_me members := _need(); v_boss boolean := 'personeel' = any(_perms(v_me.role));
+  v_who uuid := coalesce(p_member, v_me.id); v_to date := coalesce(p_to, p_from);
+  v_note text := left(trim(coalesce(p_note, '')), 140); v_t members; v_a absences; v_per text;
+begin
+  if v_who <> v_me.id and not v_boss then raise exception 'GEEN_RECHT'; end if;
+  select * into v_t from members where id = v_who and active;
+  if v_t.id is null then raise exception 'NIET_GEVONDEN'; end if;
+  if p_from is null or v_to < p_from or v_to < _today() or v_to - p_from + 1 > 60 or p_from - _today() > 365 then raise exception 'ONGELDIGE_DATUM'; end if;
+  if p_reason is null or p_reason not in ('vakantie', 'werk', 'ziek', 'familie', 'andere') then raise exception 'ONGELDIGE_INSTELLING'; end if;
+  if p_reason = 'andere' and v_note = '' then raise exception 'TOELICHTING_NODIG'; end if;
+  perform pg_advisory_xact_lock(hashtext('afw' || v_who::text));
+  if exists (select 1 from absences where member_id = v_who and status <> 'afgekeurd' and date_from <= v_to and date_to >= p_from) then
+    raise exception 'AL_AFWEZIG';
+  end if;
+  insert into absences (member_id, date_from, date_to, reason, note, status, reviewed_by)
+    values (v_who, p_from, v_to, p_reason, v_note, case when v_boss then 'goedgekeurd' else 'aangevraagd' end, case when v_boss then v_me.id end)
+    returning * into v_a;
+  v_per := case when p_from = v_to then 'op ' || _day_label(p_from) else 'van ' || _day_label(p_from) || ' t.e.m. ' || _day_label(v_to) end;
+  perform _log('afwezigheid', v_me.id,
+    case when v_who = v_me.id then '**' || v_me.name || '** meldt zich afwezig ' || v_per
+         else '**' || v_me.name || '** zette **' || v_t.name || '** afwezig ' || v_per end || ' (' || _reason_label(p_reason) || ')',
+    jsonb_build_object('memberId', v_who, 'from', p_from, 'to', v_to, 'reason', p_reason, 'note', v_note, 'status', v_a.status));
+  return v_a;
+end $$;
+
+-- goedkeuren / afkeuren en/of reageren (null = niet wijzigen)
+create or replace function fn_review_absence(p_id uuid, p_status text default null, p_reply text default null) returns void
+language plpgsql security definer set search_path = public, auth as $$
+declare v_me members := _need('personeel'); v_a absences; v_name text;
+begin
+  select * into v_a from absences where id = p_id for update;
+  if v_a.id is null then raise exception 'NIET_GEVONDEN'; end if;
+  if p_status is not null and p_status not in ('goedgekeurd', 'afgekeurd') then raise exception 'ONGELDIGE_INSTELLING'; end if;
+  update absences set status = coalesce(p_status, status),
+                      reply = case when p_reply is null then reply else left(trim(p_reply), 140) end,
+                      reviewed_by = v_me.id
+    where id = p_id returning * into v_a;
+  v_name := coalesce((select name from members where id = v_a.member_id), 'onbekend');
+  perform _log('afwezigheid', v_me.id,
+    case when p_status = 'goedgekeurd' then '**' || v_me.name || '** keurde de afwezigheid van **' || v_name || '** goed'
+         when p_status = 'afgekeurd' then '**' || v_me.name || '** weigerde de afwezigheid van **' || v_name || '**'
+         else '**' || v_me.name || '** reageerde op de afwezigheid van **' || v_name || '**' end,
+    jsonb_build_object('memberId', v_a.member_id, 'from', v_a.date_from, 'to', v_a.date_to, 'reason', v_a.reason,
+                       'reply', v_a.reply, 'status', v_a.status));
+end $$;
+
+-- eigen melding schrappen, of (met recht "personeel") die van iemand anders
+create or replace function fn_delete_absence(p_id uuid) returns void
+language plpgsql security definer set search_path = public, auth as $$
+declare v_me members := _need(); v_a absences; v_per text;
+begin
+  select * into v_a from absences where id = p_id for update;
+  if v_a.id is null then raise exception 'NIET_GEVONDEN'; end if;
+  if v_a.member_id <> v_me.id and not ('personeel' = any(_perms(v_me.role))) then raise exception 'GEEN_RECHT'; end if;
+  delete from absences where id = p_id;
+  v_per := _day_label(v_a.date_from) || case when v_a.date_to <> v_a.date_from then ' → ' || _day_label(v_a.date_to) else '' end;
+  perform _log('afwezigheid', v_me.id,
+    case when v_a.member_id = v_me.id then '**' || v_me.name || '** schrapte een eigen afwezigheid (' || v_per || ')'
+         else '**' || v_me.name || '** schrapte de afwezigheid van **' || coalesce((select name from members where id = v_a.member_id), 'onbekend') || '** (' || v_per || ')' end,
+    jsonb_build_object('memberId', v_a.member_id, 'from', v_a.date_from, 'to', v_a.date_to, 'reason', v_a.reason, 'status', 'geschrapt'));
 end $$;
 
 -- ============================================================
@@ -614,16 +834,23 @@ language plpgsql security definer set search_path = public as $$
 declare v_channel text; v_title text; v_color int; v_fields jsonb := '[]';
 begin
   v_channel := case new.type when 'productie' then 'productie-logs' when 'verwijderd' then 'productie-logs'
-                             when 'uitbetaling' then 'uitbetalingen' else 'beheer-logs' end;
+                             when 'uitbetaling' then 'uitbetalingen' when 'afwezigheid' then 'afwezigheid' else 'beheer-logs' end;
   if not exists (select 1 from discord_channels where channel = v_channel) then return new; end if;
 
   v_title := case new.type
     when 'productie' then '🍕 Productie' when 'verwijderd' then '🗑️ Invoer verwijderd' when 'uitbetaling' then '💶 Uitbetaling'
     when 'prioriteit' then '🚩 Prioriteit' when 'voorraad' then '📦 Voorraad' when 'product' then '🏷️ Product & prijs'
-    when 'personeel' then '👥 Personeel' when 'instelling' then '⚙️ Instellingen' else new.type end;
+    when 'personeel' then '👥 Personeel' when 'instelling' then '⚙️ Instellingen'
+    when 'afwezigheid' then case new.data ->> 'status' when 'aangevraagd' then '📅 Afwezigheid · te keuren'
+                                 when 'goedgekeurd' then '✅ Afwezigheid · goedgekeurd' when 'afgekeurd' then '❌ Afwezigheid · afgekeurd'
+                                 else '🗑️ Afwezigheid geschrapt' end
+    else new.type end;
   v_color := case new.type
     when 'productie' then 3046735 when 'verwijderd' then 11740702 when 'uitbetaling' then 13214247
-    when 'prioriteit' then 11740702 when 'product' then 13214247 else 7039851 end;
+    when 'prioriteit' then 11740702 when 'product' then 13214247
+    when 'afwezigheid' then case new.data ->> 'status' when 'aangevraagd' then 13214247 when 'goedgekeurd' then 3046735
+                                 when 'afgekeurd' then 11740702 else 7039851 end
+    else 7039851 end;
   if new.type = 'productie' and new.data ? 'amount' then
     v_fields := jsonb_build_array(
       jsonb_build_object('name', 'Stuks', 'value', coalesce(new.data ->> 'qty', '0'), 'inline', true),
@@ -636,6 +863,19 @@ begin
     v_fields := jsonb_build_array(
       jsonb_build_object('name', 'Bedrag', 'value', _eur((new.data ->> 'amount')::numeric), 'inline', true),
       jsonb_build_object('name', 'Stuks', 'value', coalesce(new.data ->> 'qty', '0'), 'inline', true));
+  end if;
+  if new.type = 'afwezigheid' and new.data ? 'from' then
+    v_fields := jsonb_build_array(
+      jsonb_build_object('name', 'Periode', 'inline', true, 'value',
+        _day_label((new.data ->> 'from')::date) || case when new.data ->> 'to' <> new.data ->> 'from'
+          then ' → ' || _day_label((new.data ->> 'to')::date) || ' (' || ((new.data ->> 'to')::date - (new.data ->> 'from')::date + 1) || ' dagen)' else '' end),
+      jsonb_build_object('name', 'Reden', 'value', _reason_label(new.data ->> 'reason'), 'inline', true));
+    if coalesce(new.data ->> 'note', '') <> '' then
+      v_fields := v_fields || jsonb_build_object('name', 'Toelichting', 'value', left(new.data ->> 'note', 200), 'inline', false);
+    end if;
+    if coalesce(new.data ->> 'reply', '') <> '' then
+      v_fields := v_fields || jsonb_build_object('name', 'Reactie', 'value', left(new.data ->> 'reply', 200), 'inline', false);
+    end if;
   end if;
   if new.type = 'instelling' and new.data ? 'text' then
     v_fields := jsonb_build_array(jsonb_build_object('name', 'Mededeling', 'value', left(new.data ->> 'text', 1000), 'inline', false));
@@ -653,6 +893,18 @@ end $$;
 drop trigger if exists logs_to_discord on logs;
 create trigger logs_to_discord after insert on logs for each row execute function _log_to_discord();
 
+-- ledenlijst bijwerken als het team of de afwezigheden veranderen (één keer per opdracht)
+drop trigger if exists members_ledenlijst on members;
+create trigger members_ledenlijst after insert or update or delete on members for each statement execute function _ledenlijst_trigger();
+drop trigger if exists absences_ledenlijst on absences;
+create trigger absences_ledenlijst after insert or update or delete on absences for each statement execute function _ledenlijst_trigger();
+
+-- elk kwartier: wie vandaag (niet meer) afwezig is verandert ook zonder dat er iets gewijzigd wordt
+do $$ begin
+  perform cron.schedule('falcone-ledenlijst', '*/15 * * * *', 'select public._ledenlijst_sync()');
+exception when others then raise notice 'pg_cron: ledenlijst niet ingepland (%)', sqlerrm;
+end $$;
+
 -- ============================================================
 -- 6. BEVEILIGING
 -- ============================================================
@@ -662,18 +914,19 @@ alter table entries          enable row level security;
 alter table payouts          enable row level security;
 alter table logs             enable row level security;
 alter table settings         enable row level security;
+alter table absences         enable row level security;
 alter table discord_bot      enable row level security;
 alter table discord_channels enable row level security;
 
 -- leesrecht expliciet geven (werkt ook als "Grant API access to new tables" uit stond bij het aanmaken)
 grant usage on schema public to anon, authenticated;
-grant select on members, products, entries, payouts, logs, settings to authenticated;
+grant select on members, products, entries, payouts, logs, settings, absences to authenticated;
 
 -- lezen: enkel actieve personeelsleden. Schrijven: nooit rechtstreeks, enkel via fn_*.
 do $$
 declare t text;
 begin
-  foreach t in array array['members', 'products', 'entries', 'payouts', 'logs', 'settings'] loop
+  foreach t in array array['members', 'products', 'entries', 'payouts', 'logs', 'settings', 'absences'] loop
     execute format('drop policy if exists "personeel leest" on %I', t);
     execute format('create policy "personeel leest" on %I for select to authenticated using (_is_member())', t);
     execute format('revoke insert, update, delete, truncate on %I from anon, authenticated', t);
@@ -687,6 +940,9 @@ revoke execute on function _need(text) from public, anon, authenticated;
 revoke execute on function _my_discord() from public, anon, authenticated;
 revoke execute on function _log_to_discord() from public, anon, authenticated;
 revoke execute on function _discord_send(text, jsonb) from public, anon, authenticated;
+revoke execute on function _discord_api(text, text, jsonb) from public, anon, authenticated;
+revoke execute on function _ledenlijst_sync(boolean) from public, anon, authenticated;
+revoke execute on function _ledenlijst_trigger() from public, anon, authenticated;
 grant execute on function _is_member() to authenticated;   -- nodig voor de leesregels
 
 -- acties: enkel voor ingelogde gebruikers (elke functie controleert zelf de rechten)
@@ -707,7 +963,7 @@ grant execute on function fn_status() to anon;   -- inlogscherm: "staat er al ie
 do $$
 declare t text;
 begin
-  foreach t in array array['members', 'products', 'entries', 'payouts', 'logs', 'settings'] loop
+  foreach t in array array['members', 'products', 'entries', 'payouts', 'logs', 'settings', 'absences'] loop
     begin
       execute format('alter publication supabase_realtime add table %I', t);
     exception when duplicate_object then null;

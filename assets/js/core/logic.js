@@ -72,6 +72,30 @@
     return { date: d, qty: s.qty, amount: s.amount, today: U.dkey(d) === U.dkey(Date.now()) };
   });
 
+  /* ---------- afwezigheid ---------- */
+  L.reason = id => App.ABSENCE.REASONS.find(r => r.id === id) || App.ABSENCE.REASONS[App.ABSENCE.REASONS.length - 1];
+  L.absStatus = id => App.ABSENCE.STATUS[id] || App.ABSENCE.STATUS.aangevraagd;
+  // alle meldingen t.o.v. vandaag (afgekeurde tellen niet mee als afwezig)
+  L.absInfo = () => {
+    const today = U.dkey(Date.now()), in7 = U.dkey(U.addDays(Date.now(), 7));
+    const list = (db().absences || []).slice().sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
+    const valid = list.filter(a => a.status !== 'afgekeurd');
+    return {
+      today, list,
+      now: valid.filter(a => a.from <= today && a.to >= today),
+      upcoming: valid.filter(a => a.from > today),
+      week: valid.filter(a => a.from > today && a.from <= in7),
+      pending: list.filter(a => a.status === 'aangevraagd' && a.to >= today),
+      past: list.filter(a => a.to < today).reverse()
+    };
+  };
+  // tot wanneer is iemand vandaag afwezig (laatste einddatum), of null
+  L.absentUntil = memberId => {
+    const today = U.dkey(Date.now());
+    const mine = (db().absences || []).filter(a => a.memberId === memberId && a.status !== 'afgekeurd' && a.from <= today && a.to >= today);
+    return mine.length ? mine.map(a => a.to).sort().pop() : null;
+  };
+
   // voorraad: 0 = op (rood), minder dan LOW_STOCK = bijna op (goud)
   L.LOW_STOCK = 10;
   L.stockTone = p => p.stock <= 0 ? 'red' : p.stock < L.LOW_STOCK ? 'gold' : 'green';

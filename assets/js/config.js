@@ -55,13 +55,14 @@ App.PRIORITIES = [
 //  beheer      = Beheer-menu (prioriteiten, voorraad, producten & prijzen, uitbetalingen, logboek)
 //  personeel   = mensen toevoegen / rollen wijzigen
 //  instellingen= algemene instellingen + Discord
+// emoji + plural = koppen in de Discord-ledenlijst (⚠️ zelfde in schema.sql: _role_emoji / _role_plural)
 App.ROLES = [
-  { id: 'eigenaar',   label: 'Eigenaar',    icon: 'crown',  tone: 'gold',  perms: ['beheer', 'personeel', 'instellingen'] },
-  { id: 'mede-eigenaar', label: 'Mede-eigenaar', icon: 'crown', tone: 'gold', perms: ['beheer', 'personeel', 'instellingen'] },
-  { id: 'manager',    label: 'Manager',     icon: 'star',   tone: 'red',   perms: ['beheer', 'personeel'] },
-  { id: 'leverancier', label: 'Leverancier', icon: 'truck', tone: 'blurple', perms: [] },
-  { id: 'shopmedewerker', label: 'Shopmedewerker', icon: 'store', tone: 'muted', perms: [] },
-  { id: 'kok',        label: 'Kok',         icon: 'chef',   tone: 'green', perms: [] }
+  { id: 'eigenaar',   label: 'Eigenaar', plural: 'Eigenaars', emoji: '👑',    icon: 'crown',  tone: 'gold',  perms: ['beheer', 'personeel', 'instellingen'] },
+  { id: 'mede-eigenaar', label: 'Mede-eigenaar', plural: 'Mede-eigenaars', emoji: '🤝', icon: 'crown', tone: 'gold', perms: ['beheer', 'personeel', 'instellingen'] },
+  { id: 'manager',    label: 'Manager', plural: 'Managers', emoji: '📋',     icon: 'star',   tone: 'red',   perms: ['beheer', 'personeel'] },
+  { id: 'leverancier', label: 'Leverancier', plural: 'Leveranciers', emoji: '🚚', icon: 'truck', tone: 'blurple', perms: [] },
+  { id: 'shopmedewerker', label: 'Shopmedewerker', plural: 'Shopmedewerkers', emoji: '🛒', icon: 'store', tone: 'muted', perms: [] },
+  { id: 'kok',        label: 'Kok', plural: 'Koks', emoji: '👨‍🍳',         icon: 'chef',   tone: 'green', perms: [] }
 ];
 
 // Soorten logregels. Deze worden later 1-op-1 door de Discord-bot gepost (zie CLAUDE.md).
@@ -73,7 +74,36 @@ App.LOG_TYPES = {
   voorraad:    { label: 'Voorraad',       icon: 'box',    tone: 'muted', channel: 'beheer-logs' },
   product:     { label: 'Product & prijs', icon: 'tag',   tone: 'gold',  channel: 'beheer-logs' },
   personeel:   { label: 'Personeel',      icon: 'users',  tone: 'muted', channel: 'beheer-logs' },
-  instelling:  { label: 'Instellingen',   icon: 'gear',   tone: 'muted', channel: 'beheer-logs' }
+  instelling:  { label: 'Instellingen',   icon: 'gear',   tone: 'muted', channel: 'beheer-logs' },
+  afwezigheid: { label: 'Afwezigheid',    icon: 'calendar', tone: 'blurple', channel: 'afwezigheid' }
+};
+
+// Discord-kanalen die de eigenaar koppelt bij Instellingen (kanaal-ID). ⚠️ zelfde lijst in schema.sql (discord_channels)
+App.DISCORD_CHANNELS = [
+  { id: 'productie-logs', group: 'Logs', hint: 'Productie en verwijderde invoer' },
+  { id: 'uitbetalingen',  group: 'Logs', hint: 'Elke uitbetaling' },
+  { id: 'beheer-logs',    group: 'Logs', hint: 'Prioriteiten, voorraad, producten, personeel en instellingen' },
+  { id: 'afwezigheid',    group: 'Team', hint: 'Elke afwezigheidsmelding, en of ze goedgekeurd is' },
+  { id: 'ledenlijst',     group: 'Team', hint: 'Eén bericht met het hele team (aanwezig / afwezig), wordt automatisch bijgewerkt' }
+];
+
+// Afwezigheid (zoals bij Varrios): melden met periode + reden; wie personeel beheert keurt goed of af.
+// Afgekeurde meldingen tellen niet als afwezig. ⚠️ redenen ook in schema.sql (absences.reason)
+App.ABSENCE = {
+  MAX_NOTE: 140,
+  MAX_DAYS: 60,
+  REASONS: [
+    { id: 'vakantie', label: 'Vakantie',      icon: 'sun',       tone: 'blurple' },
+    { id: 'werk',     label: 'Werk / school', icon: 'briefcase', tone: 'muted' },
+    { id: 'ziek',     label: 'Ziek',          icon: 'thermo',    tone: 'red' },
+    { id: 'familie',  label: 'Familie',       icon: 'heart',     tone: 'gold' },
+    { id: 'andere',   label: 'Andere',        icon: 'dots',      tone: 'muted' }
+  ],
+  STATUS: {
+    aangevraagd: { label: 'Te keuren',   tone: 'gold',  icon: 'clock' },
+    goedgekeurd: { label: 'Goedgekeurd', tone: 'green', icon: 'check' },
+    afgekeurd:   { label: 'Afgekeurd',   tone: 'red',   icon: 'x' }
+  }
 };
 
 App.ERR = {
@@ -98,5 +128,8 @@ App.ERR = {
   ONGELDIG_KANAAL: 'Een kanaal-ID bestaat uit 17 tot 20 cijfers (rechtsklik op het kanaal → Kanaal-ID kopiëren).',
   GEEN_BOT: 'Koppel eerst de bot (plak het bot-token).',
   GEEN_KANALEN: 'Vul eerst minstens één kanaal-ID in.',
+  ONGELDIGE_DATUM: 'Kies een geldige periode: niet in het verleden, "tot" niet vóór "van", en maximum 60 dagen.',
+  AL_AFWEZIG: 'Er staat al een afwezigheid in die periode.',
+  TOELICHTING_NODIG: 'Geef een korte toelichting bij "Andere".',
   AL_INGESTELD: 'Het portaal is al opgestart: vraag de eigenaar om je toe te voegen.'
 };

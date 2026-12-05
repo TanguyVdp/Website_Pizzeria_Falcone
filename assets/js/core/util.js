@@ -25,6 +25,10 @@
   U.addDays = (d, n) => { d = new Date(d); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); };
   U.startOfDay = d => { d = new Date(d); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
   U.startOfWeek = d => { d = U.startOfDay(d); return U.addDays(d, -((d.getDay() + 7 - App.RULES.WEEK_START) % 7)); };
+  // dagen als 'YYYY-MM-DD' (afwezigheid)
+  U.parseDay = k => { const [y, m, d] = String(k).split('-').map(Number); return new Date(y, m - 1, d); };
+  U.daysBetween = (a, b) => Math.round((U.parseDay(b) - U.parseDay(a)) / 86400000);
+  U.dayLabel = k => U.parseDay(k).toLocaleDateString('nl-BE', { weekday: 'short', day: '2-digit', month: '2-digit' }).replace('.', '');
   U.dayShort = d => new Date(d).toLocaleDateString('nl-BE', { weekday: 'short' }).replace('.', '');
 
   U.greeting = () => { const h = new Date().getHours(); return h < 6 ? 'Buona notte' : h < 12 ? 'Buongiorno' : h < 18 ? 'Buon pomeriggio' : 'Buonasera'; };

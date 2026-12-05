@@ -9,7 +9,7 @@
   const U = App.U;
   const KEY = App.CONFIG.STORAGE_KEY;
   const SKEY = KEY + '-sessie';
-  const VERSION = 8;
+  const VERSION = 9;
   const DAY = 864e5;
   const listeners = new Set();
   let db = null;
@@ -130,6 +130,16 @@
     extra(at(0, 12, 3), 'prioriteit', 'm3', '**Rico F.** zette **Cappuccino** op **Urgent**');
     extra(at(0, 12, 5), 'prioriteit', 'm1', '**Bob F.** zette **Energy Vodka** op **Niet maken**');
     extra(at(0, 12, 8), 'instelling', 'm1', '**Bob F.** plaatste een nieuwe mededeling');
+    // afwezigheden: datums als 'YYYY-MM-DD'
+    const dk = n => U.dkey(U.addDays(Date.now(), n));
+    const absences = [
+      { memberId: 'm10', from: dk(-1), to: dk(3), reason: 'vakantie', note: 'Weekje Spanje', status: 'goedgekeurd', reply: 'Geniet ervan!', reviewedBy: 'm1', ts: at(4, 18) },
+      { memberId: 'm12', from: dk(0), to: dk(0), reason: 'ziek', note: '', status: 'aangevraagd', reply: '', reviewedBy: null, ts: at(0, 9, 40) },
+      { memberId: 'm6', from: dk(4), to: dk(6), reason: 'werk', note: 'Examens', status: 'aangevraagd', reply: '', reviewedBy: null, ts: at(1, 21) },
+      { memberId: 'm4', from: dk(9), to: dk(10), reason: 'familie', note: 'Communie van mijn neef', status: 'goedgekeurd', reply: '', reviewedBy: 'm2', ts: at(2, 15) },
+      { memberId: 'm13', from: dk(-6), to: dk(-4), reason: 'andere', note: 'Verhuis', status: 'goedgekeurd', reply: '', reviewedBy: 'm3', ts: at(9, 12) }
+    ].map(a => ({ id: U.uid(), ...a }));
+    extra(at(0, 9, 40), 'afwezigheid', 'm12', `**Muis A.** meldt zich afwezig op ${U.dayLabel(dk(0))} (Ziek)`);
     logs.sort((a, b) => b.ts - a.ts);
 
     return {
@@ -147,11 +157,11 @@
         // en per kanaal of het laatste bericht aankwam ({ code, error, ts })
         discord: {
           bot: false, botId: '',
-          channels: { 'productie-logs': '', 'uitbetalingen': '', 'beheer-logs': '' },
+          channels: Object.fromEntries(App.DISCORD_CHANNELS.map(c => [c.id, ''])),
           status: {}
         }
       },
-      members, products, entries, payouts, logs
+      members, products, entries, payouts, logs, absences
     };
   }
 
@@ -437,6 +447,67 @@
       }
       log('instelling', `**${m.name}** wijzigde de instellingen` + (changes.length ? ` · Discord: ${changes.join(', ')}` : ''));
       if (dc.bot && dc.channels['beheer-logs']) dc.status['beheer-logs'] = { code: 200, error: null, ts: Date.now() };
+      emit();
+    },
+
+    /* --- afwezigheid (zelfde regels als fn_add_absence / fn_review_absence / fn_delete_absence) --- */
+    async addAbsence({ memberId, from, to, reason, note }) {
+      const m = need();
+      await latency();
+      const boss = can('personeel', m);
+      const who = memberId && memberId !== m.id ? memberId : m.id;
+      if (who !== m.id && !boss) fail('GEEN_RECHT');
+      const t = member(who);
+      if (!t || !t.active) fail('NIET_GEVONDEN');
+      to = to || from;
+      const today = U.dkey(Date.now());
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(from || '') || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from || to < today
+        || U.daysBetween(from, to) + 1 > App.ABSENCE.MAX_DAYS || U.daysBetween(today, from) > 365) fail('ONGELDIGE_DATUM');
+      if (!App.ABSENCE.REASONS.some(r => r.id === reason)) fail('ONGELDIGE_INSTELLING');
+      note = String(note || '').trim().slice(0, App.ABSENCE.MAX_NOTE);
+      if (reason === 'andere' && !note) fail('TOELICHTING_NODIG');
+      if (db.absences.some(a => a.memberId === who && a.status !== 'afgekeurd' && a.from <= to && a.to >= from)) fail('AL_AFWEZIG');
+      const a = { id: U.uid(), memberId: who, from, to, reason, note, status: boss ? 'goedgekeurd' : 'aangevraagd', reply: '', reviewedBy: boss ? m.id : null, ts: Date.now() };
+      db.absences.push(a);
+      const per = from === to ? `op ${U.dayLabel(from)}` : `van ${U.dayLabel(from)} t.e.m. ${U.dayLabel(to)}`;
+      log('afwezigheid', who === m.id
+        ? `**${m.name}** meldt zich afwezig ${per} (${App.L.reason(reason).label})`
+        : `**${m.name}** zette **${t.name}** afwezig ${per} (${App.L.reason(reason).label})`,
+        { memberId: who, from, to, reason, note, status: a.status });
+      emit();
+      return a;
+    },
+
+    // status: 'goedgekeurd' | 'afgekeurd' | undefined (enkel reactie)
+    async reviewAbsence(id, { status, reply } = {}) {
+      const m = need('personeel');
+      await latency();
+      const a = db.absences.find(x => x.id === id);
+      if (!a) fail('NIET_GEVONDEN');
+      if (status && !['goedgekeurd', 'afgekeurd'].includes(status)) fail('ONGELDIGE_INSTELLING');
+      if (status) a.status = status;
+      if (reply !== undefined) a.reply = String(reply || '').trim().slice(0, App.ABSENCE.MAX_NOTE);
+      a.reviewedBy = m.id;
+      const t = member(a.memberId);
+      log('afwezigheid', status
+        ? `**${m.name}** ${status === 'goedgekeurd' ? 'keurde' : 'weigerde'} de afwezigheid van **${t ? t.name : 'onbekend'}** ${status === 'goedgekeurd' ? 'goed' : ''}`.trim()
+        : `**${m.name}** reageerde op de afwezigheid van **${t ? t.name : 'onbekend'}**`,
+        { memberId: a.memberId, from: a.from, to: a.to, reason: a.reason, reply: a.reply, status: a.status });
+      emit();
+    },
+
+    async deleteAbsence(id) {
+      const m = need();
+      await latency();
+      const a = db.absences.find(x => x.id === id);
+      if (!a) fail('NIET_GEVONDEN');
+      if (!can('personeel', m) && a.memberId !== m.id) fail('GEEN_RECHT');
+      db.absences = db.absences.filter(x => x.id !== id);
+      const t = member(a.memberId);
+      log('afwezigheid', a.memberId === m.id
+        ? `**${m.name}** schrapte een eigen afwezigheid (${U.dayLabel(a.from)}${a.to !== a.from ? ' → ' + U.dayLabel(a.to) : ''})`
+        : `**${m.name}** schrapte de afwezigheid van **${t ? t.name : 'onbekend'}** (${U.dayLabel(a.from)}${a.to !== a.from ? ' → ' + U.dayLabel(a.to) : ''})`,
+        { memberId: a.memberId, from: a.from, to: a.to, reason: a.reason, status: 'geschrapt' });
       emit();
     },
 

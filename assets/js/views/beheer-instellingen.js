@@ -14,13 +14,14 @@
     401: 'Het bot-token klopt niet (meer). Plak een nieuw token.',
     403: 'De bot mag hier niet posten: geef hem Kanaal bekijken, Berichten versturen en Links insluiten.',
     404: 'Kanaal niet gevonden: klopt het ID en zit de bot in je server?',
+    0: 'Kon Discord niet bereiken vanuit de database.',
     429: 'Even te veel berichten tegelijk, Discord remt af.'
   };
   const dcState = (dc, k) => {
     const s = dc.status[k];
     if (!dc.bot || !dc.channels[k] || !s) return null;
     if (s.code == null) return Date.now() - s.ts < 120000 ? 'busy' : null;
-    return s.code < 300 ? 'ok' : 'err';
+    return s.code >= 200 && s.code < 300 ? 'ok' : 'err';
   };
   function statusBadge(dc, k) {
     const st = dcState(dc, k);
@@ -32,7 +33,11 @@
   function statusText(dc, k) {
     const st = dcState(dc, k), s = dc.status[k];
     if (st === 'ok') return `<span class="hint">Laatste bericht kwam aan · ${U.ts(s.ts)}</span>`;
-    if (st === 'err') return `<span class="hint" style="color:var(--red-dark)">${DC_ERR[s.code] || 'Discord weigerde het bericht' + (s.code ? ' (' + s.code + ')' : '') + (s.error ? ': ' + U.esc(String(s.error).slice(0, 140)) : '') + '.'}</span>`;
+    if (st === 'err') {
+      const base = DC_ERR[s.code] || `Discord weigerde het bericht (${s.code}).`;
+      const extra = (s.code === 0 || !DC_ERR[s.code]) && s.error ? ' ' + U.esc(String(s.error).slice(0, 160)) : '';
+      return `<span class="hint" style="color:var(--red-dark)">${base}${extra}</span>`;
+    }
     return '';
   }
 
@@ -59,7 +64,7 @@
           </form>
 
           <form class="card" id="f-discord" autocomplete="off">
-            ${C.cardHead('Discord-bot', 'Elke logregel komt automatisch in het juiste kanaal', `<span class="pill t-${dc.bot && linked ? 'green' : 'muted'}"><span class="live-dot"></span>${!dc.bot ? 'Nog niet gekoppeld' : linked ? linked + '/3 kanalen' : 'Bot gekoppeld'}</span>`, 'discord')}
+            ${C.cardHead('Discord-bot', 'Elke logregel komt automatisch in het juiste kanaal', `<span class="pill t-${dc.bot && linked ? 'green' : 'muted'}"><span class="live-dot"></span>${!dc.bot ? 'Nog niet gekoppeld' : linked ? linked + '/' + App.DISCORD_CHANNELS.length + ' kanalen' : 'Bot gekoppeld'}</span>`, 'discord')}
             <div class="card-pad form-grid" style="padding-top:0">
               <div class="field full"><label>1 · Bot-token ${dc.bot ? C.badge('Gekoppeld', 'green', 'check', 'sm') : ''}</label>
                 <div class="flex" style="gap:6px">
@@ -72,10 +77,12 @@
                   ? `<a class="btn" target="_blank" rel="noopener" href="https://discord.com/oauth2/authorize?client_id=${dc.botId}&scope=bot&permissions=${App.RULES.BOT_PERMISSIONS}">${I('discord', 15)}Bot uitnodigen</a>`
                   : `<span class="hint">Na het opslaan van het token verschijnt hier de uitnodigingslink.</span>`}</div>
               <div class="field full"><label>3 · Kanalen</label><span class="hint" style="margin:0 0 4px">Rechtsklik op het kanaal → <b>Kanaal-ID kopiëren</b></span></div>
-              ${Object.keys(dc.channels).map(k => `
-                <div class="field full"><label>${C.chan(k)} ${statusBadge(dc, k)}</label>
-                  <input class="input mono" name="ch:${k}" inputmode="numeric" spellcheck="false" placeholder="bv. 1234567890123456789" value="${U.esc(dc.channels[k])}">
-                  ${statusText(dc, k)}</div>`).join('')}
+              ${[...new Set(App.DISCORD_CHANNELS.map(c => c.group))].map(gr => `
+                <div class="full dc-group">${gr}</div>
+                ${App.DISCORD_CHANNELS.filter(c => c.group === gr).map(c => `
+                  <div class="field full"><label>${C.chan(c.id)} ${statusBadge(dc, c.id)}</label>
+                    <input class="input mono" name="ch:${c.id}" inputmode="numeric" spellcheck="false" placeholder="kanaal-ID, bv. 1234567890123456789" value="${U.esc(dc.channels[c.id] || '')}">
+                    ${statusText(dc, c.id) || `<span class="hint">${c.hint}</span>`}</div>`).join('')}`).join('')}
               <div class="full info-box">${I('info', 16)}<span>Zie je <b>Kanaal-ID kopiëren</b> niet? Discord → <b>Instellingen</b> → <b>Geavanceerd</b> → zet <b>Ontwikkelaarsmodus</b> aan. De bot heeft in die kanalen <b>Kanaal bekijken</b>, <b>Berichten versturen</b> en <b>Links insluiten</b> nodig.</span></div>
               <div class="full flex" style="justify-content:flex-end">
                 ${dc.bot && linked ? `<button type="button" class="btn" data-test>${I('send', 15)}Testbericht</button>` : ''}
@@ -118,7 +125,7 @@
         const dc = store.db.settings.discord, discord = {};
         if (d.token.trim()) discord.token = d.token.trim();
         const channels = {};
-        Object.keys(dc.channels).forEach(k => { const v = (d['ch:' + k] || '').trim(); if (v !== dc.channels[k]) channels[k] = v; });
+        App.DISCORD_CHANNELS.forEach(({ id: k }) => { const v = (d['ch:' + k] || '').trim(); if (v !== (dc.channels[k] || '')) channels[k] = v; });
         if (Object.keys(channels).length) discord.channels = channels;
         if (!Object.keys(discord).length) return C.toast('Er is niets gewijzigd', 'red');
         App.run(() => store.saveSettings({ discord }), discord.token ? 'Bot gekoppeld' : 'Kanalen opgeslagen');
