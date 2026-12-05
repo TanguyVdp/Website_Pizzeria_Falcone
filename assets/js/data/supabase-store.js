@@ -15,6 +15,7 @@
   });
   const AFTER_LOGIN = 'falcone-after-login';   // pagina waar je was voor je naar Discord ging
   const CHANNELS = App.DISCORD_CHANNELS.map(c => c.id);
+  const ROLES = App.DISCORD_ROLES.map(r => r.id);
   const listeners = new Set();
   const t = v => (v ? Date.parse(v) : null);
   const num = v => (v == null ? 0 : Number(v));
@@ -23,7 +24,7 @@
   const auth = { status: 'anon', discordId: null, memberId: null, discordName: null };
   const empty = () => ({
     members: [], products: [], entries: [], payouts: [], logs: [], absences: [], warns: [],
-    settings: { name: 'Pizzeria Falcone', tagline: '', undoMinutes: 15, gvlvPrice: 200, announcement: null, discord: { bot: false, botId: '', channels: Object.fromEntries(CHANNELS.map(c => [c, ''])), status: {} } }
+    settings: { name: 'Pizzeria Falcone', tagline: '', undoMinutes: 15, gvlvPrice: 200, announcement: null, discord: { bot: false, botId: '', channels: Object.fromEntries(CHANNELS.map(c => [c, ''])), status: {}, guildId: '', roles: Object.fromEntries(ROLES.map(r => [r, ''])), roleStatus: {} } }
   });
   let db = empty();
 
@@ -91,13 +92,18 @@
       ds = ds || {};
       const status = {};
       Object.entries(ds.status || {}).forEach(([k, v]) => { status[k] = { code: v.code, error: v.error || null, ts: t(v.ts) }; });
+      const roleStatus = {};
+      Object.entries(ds.roleStatus || {}).forEach(([k, v]) => { roleStatus[k] = { code: v.code, error: v.error || null, ts: t(v.ts) }; });
       const s = data || {};
       db.settings = {
         name: s.name || 'Pizzeria Falcone', tagline: s.tagline || '',
         undoMinutes: s.undo_minutes == null ? 15 : s.undo_minutes, gvlvPrice: num(s.gvlv_price),
         announcement: s.announcement_text ? { text: s.announcement_text, ts: t(s.announcement_ts), byId: s.announcement_by } : null,
         // enkel óf de bot gekoppeld is — het token zelf komt nooit naar de browser
-        discord: { bot: !!ds.bot, botId: ds.botId || '', channels: Object.fromEntries(CHANNELS.map(c => [c, (ds.channels || {})[c] || ''])), status }
+        discord: {
+          bot: !!ds.bot, botId: ds.botId || '', channels: Object.fromEntries(CHANNELS.map(c => [c, (ds.channels || {})[c] || ''])), status,
+          guildId: ds.guildId || '', roles: Object.fromEntries(ROLES.map(r => [r, (ds.roles || {})[r] || ''])), roleStatus
+        }
       };
     }
   };
@@ -115,14 +121,14 @@
     fn_payout: ['payouts', 'entries', 'logs'],
     fn_payout_all: ['payouts', 'entries', 'logs'],
     fn_save_member: ['members', 'logs'],
-    fn_set_member_active: ['members', 'logs'],
+    fn_set_member_active: ['members', 'logs', 'settings'],
     fn_save_settings: ['settings', 'logs'],
     fn_discord_test: ['settings'],
     fn_add_absence: ['absences', 'logs'],
     fn_review_absence: ['absences', 'logs'],
     fn_delete_absence: ['absences', 'logs'],
-    fn_add_warn: ['warns', 'logs'],
-    fn_delete_warn: ['warns', 'logs']
+    fn_add_warn: ['warns', 'members', 'logs', 'settings'],
+    fn_delete_warn: ['warns', 'logs', 'settings'],
   };
 
   // Discord antwoordt pas na een paar seconden: daarna de status opnieuw ophalen
@@ -283,9 +289,9 @@
     deleteAbsence: id => act('fn_delete_absence', { p_id: id }),
 
     /* --- warns --- */
-    addWarn: ({ memberId, level, reason, days }) => act('fn_add_warn', {
-      p_member: memberId || null, p_level: level || null, p_reason: reason || '', p_days: days === undefined || days === '' ? null : Number(days)
-    }).then(r => (r ? mapWarn(r) : null)),
+    // antwoord: { warn, active, fired } — bij de 3de warn staat die persoon meteen op inactief
+    addWarn: ({ memberId, reason }) => act('fn_add_warn', { p_member: memberId || null, p_reason: reason || '' })
+      .then(r => (r ? { ...mapWarn(r.warn), active: r.active, fired: !!r.fired } : null)),
     deleteWarn: id => act('fn_delete_warn', { p_id: id }),
 
     async testDiscord() {

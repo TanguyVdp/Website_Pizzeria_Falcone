@@ -43,15 +43,19 @@ m7/m8 shopmedewerker, m9–m14 kok). Geen leeftijden in de demodata: de repo is 
 - `absences` { id, memberId, from, to ('YYYY-MM-DD'), reason, note, status (aangevraagd|goedgekeurd|afgekeurd), reply, reviewedBy, ts }
   — SQL `date_from`/`date_to`. Afgekeurd telt niet als afwezig. Melden: iedereen voor zichzelf; recht `personeel` = voor anderen
   + goed/afkeuren (wat zij melden is meteen goedgekeurd). Pagina's: `views/afwezigheid.js`, `views/ledenlijst.js` (groep "Team").
-- `warns` { id, memberId, level (verwittiging|warn|laatste), reason, byId, ts, expires ('YYYY-MM-DD' laatste geldige dag | null = blijvend) }
-  — SQL `created_at`/`expires_on`. Enkel recht `personeel` geeft/trekt in; niet jezelf, niet de eigenaar, leiding enkel door (mede-)eigenaar
-  (`L.canWarn` ↔ `fn_add_warn`). RLS: je eigen warns of alles met `personeel`; logs van type `warn` enkel voor `personeel`.
-  Bij `App.WARNS.LIMIT` (3) actieve warns: "tijd voor een gesprek". Pagina `views/warns.js` (groep "Team"); warn-knop ook bij Personeel.
+- `warns` { id, memberId, level (altijd 'warn'), reason, byId, ts, expires ('YYYY-MM-DD' = dag dat hij vervalt, altijd +14 dagen) }
+  — SQL `created_at`/`expires_on`. Actief = `expires > vandaag`. 1 actieve = "Warn 1", 2 = "Warn 2", de 3de = ontslagen (op inactief, in
+  `fn_add_warn`). Enkel recht `personeel` geeft/trekt in; niet jezelf, niet de eigenaar, leiding enkel door (mede-)eigenaar (`L.canWarn`).
+  RLS: je eigen warns of alles met `personeel`; logs van type `warn` enkel voor `personeel`. Pagina `views/warns.js`; warn-knop ook bij Personeel.
+- Warn-rollen in Discord: `settings.discord_guild_id` + `discord_roles` (warn-1/warn-2 → rol-ID). `_warn_roles_sync(member)` zet de rollen
+  via de extensie `http` (PUT/DELETE, pg_net kan dat niet) na elke warn, intrekking en (de)activering; pg_cron elk uur voor vervallen warns
+  (`warn_role_state` = laatst verwerkt aantal). Bot heeft "Rollen beheren" nodig en zijn rol moet boven Warn 1/2 staan.
 - Discord-kanalen (`App.DISCORD_CHANNELS` ↔ check op `discord_channels`): productie-logs, uitbetalingen, prioriteiten, beheer-logs, warns, afwezigheid
   (logs via pg_net, async) en ledenlijst = één bericht dat `_ledenlijst_sync()` bewerkt via de extensie `http` (synchroon PATCH,
   pg_net kan geen PATCH). Triggers op members/absences + pg_cron elk kwartier (nieuwe dag). Rollen: `emoji`/`plural` in App.ROLES ↔ `_role_emoji`/`_role_plural`.
 - `settings` { name, tagline, undoMinutes, gvlvPrice, announcement,
-  discord: { bot: bool, botId, channels: { kanaal: kanaal-ID | '' }, status: { kanaal: { code, error, ts } } } }
+  discord: { bot: bool, botId, channels: { kanaal: kanaal-ID | '' }, status: { kanaal: { code, error, ts } },
+  guildId, roles: { 'warn-1': rol-ID | '' }, roleStatus: { rol: { code, error, ts } } } }
   (live gevuld door `fn_discord_status`; `status` = antwoord van Discord op het laatste bericht, uit `net._http_response`).
 - `discord_bot` (enkel SQL, geheim): het bot-token — de browser ziet alleen óf het gekoppeld is (+ bot-ID voor de invite-link).
   `discord_channels`: kanaal → kanaal-ID + laatste verzoek. Wijzigen via `fn_save_settings({ discord: { token, channels } })`.

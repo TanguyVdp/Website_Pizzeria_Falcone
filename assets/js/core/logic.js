@@ -97,9 +97,11 @@
   };
 
   /* ---------- warns ---------- */
-  L.warnLevel = id => App.WARNS.LEVELS.find(l => l.id === id) || App.WARNS.LEVELS[1];
-  // actief = nog niet vervallen (expires = 'YYYY-MM-DD', laatste geldige dag; null = blijvend)
-  L.warnActive = (w, today = U.dkey(Date.now())) => !w.expires || w.expires >= today;
+  // actief = nog niet vervallen (expires = 'YYYY-MM-DD' = de dag dat de warn niet meer telt)
+  L.warnActive = (w, today = U.dkey(Date.now())) => !w.expires || w.expires > today;
+  // 1 → 'Warn 1', 2 → 'Warn 2', 3+ → 'Ontslagen'
+  L.warnLabel = n => (n >= App.WARNS.LIMIT ? 'Ontslagen' : 'Warn ' + n);
+  L.warnTone = n => (n >= App.WARNS.LIMIT ? 'ink' : n === 2 ? 'red' : 'gold');
   // de warns die jij mag zien: alles met recht "personeel", anders enkel je eigen (live doet de database hetzelfde)
   L.warns = memberId => (db().warns || []).filter(w => !memberId || w.memberId === memberId).sort((a, b) => b.ts - a.ts);
   L.activeWarns = memberId => L.warns(memberId).filter(w => L.warnActive(w));

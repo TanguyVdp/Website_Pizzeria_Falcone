@@ -41,6 +41,23 @@
     return '';
   }
 
+  // warn-rollen: wat Discord antwoordde op de laatste rolwijziging
+  const ROLE_ERR = {
+    403: 'De bot mag deze rol niet geven: zet "Rollen beheren" aan voor de bot en sleep zijn rol boven Warn 1 en Warn 2 (Serverinstellingen → Rollen).',
+    404: 'Server of rol niet gevonden: kloppen de ID\'s en zit de bot in je server?',
+    401: DC_ERR[401], 0: DC_ERR[0], 429: DC_ERR[429]
+  };
+  function roleField(dc, r) {
+    const s = dc.roleStatus[r.id], on = dc.bot && dc.guildId && dc.roles[r.id] && s && s.code != null;
+    const okk = on && s.code >= 200 && s.code < 300;
+    const badge = on ? (okk ? C.badge('Werkt', 'green', 'check', 'sm') : C.badge('Fout', 'red', 'alert', 'sm')) : '';
+    const text = on && !okk
+      ? `<span class="hint" style="color:var(--red-dark)">${ROLE_ERR[s.code] || `Discord weigerde de rolwijziging (${s.code}).`}${!ROLE_ERR[s.code] && s.error ? ' ' + U.esc(String(s.error).slice(0, 160)) : ''}</span>`
+      : on ? `<span class="hint">Laatste rolwijziging lukte · ${U.ts(s.ts)}</span>` : `<span class="hint">${r.hint}</span>`;
+    return `<div class="field"><label>${I('shield', 13)} ${r.label} ${badge}</label>
+      <input class="input mono" name="role:${r.id}" inputmode="numeric" spellcheck="false" placeholder="rol-ID" value="${U.esc(dc.roles[r.id] || '')}">${text}</div>`;
+  }
+
   App.views['beheer/instellingen'] = {
     title: 'Instellingen',
     render() {
@@ -83,7 +100,12 @@
                   <div class="field full"><label>${C.chan(c.id)} ${statusBadge(dc, c.id)}</label>
                     <input class="input mono" name="ch:${c.id}" inputmode="numeric" spellcheck="false" placeholder="kanaal-ID, bv. 1234567890123456789" value="${U.esc(dc.channels[c.id] || '')}">
                     ${statusText(dc, c.id) || `<span class="hint">${c.hint}</span>`}</div>`).join('')}`).join('')}
-              <div class="full info-box">${I('info', 16)}<span>Zie je <b>Kanaal-ID kopiëren</b> niet? Discord → <b>Instellingen</b> → <b>Geavanceerd</b> → zet <b>Ontwikkelaarsmodus</b> aan. De bot heeft in die kanalen <b>Kanaal bekijken</b>, <b>Berichten versturen</b> en <b>Links insluiten</b> nodig.</span></div>
+              <div class="full dc-group">Warn-rollen</div>
+              <div class="field full"><label>Server-ID</label>
+                <input class="input mono" name="guildId" inputmode="numeric" spellcheck="false" placeholder="rechtsklik op je server → Server-ID kopiëren" value="${U.esc(dc.guildId || '')}">
+                <span class="hint">De bot geeft zelf de rol Warn 1 of Warn 2 en haalt ze weg als een warn vervalt, ingetrokken wordt of iemand ontslagen is.</span></div>
+              ${App.DISCORD_ROLES.map(r => roleField(dc, r)).join('')}
+              <div class="full info-box">${I('info', 16)}<span>Zie je <b>Kanaal-ID kopiëren</b> niet? Discord → <b>Instellingen</b> → <b>Geavanceerd</b> → zet <b>Ontwikkelaarsmodus</b> aan. De bot heeft in die kanalen <b>Kanaal bekijken</b>, <b>Berichten versturen</b> en <b>Links insluiten</b> nodig. Voor de warn-rollen ook <b>Rollen beheren</b>, en zijn eigen rol moet <b>boven</b> Warn 1 en Warn 2 staan. Een rol-ID kopieer je via Serverinstellingen → Rollen → rechtsklik op de rol.</span></div>
               <div class="full flex" style="justify-content:flex-end">
                 ${dc.bot && linked ? `<button type="button" class="btn" data-test>${I('send', 15)}Testbericht</button>` : ''}
                 <button class="btn btn-primary">${I('check', 15)}Opslaan</button>
@@ -127,8 +149,12 @@
         const channels = {};
         App.DISCORD_CHANNELS.forEach(({ id: k }) => { const v = (d['ch:' + k] || '').trim(); if (v !== (dc.channels[k] || '')) channels[k] = v; });
         if (Object.keys(channels).length) discord.channels = channels;
+        if ((d.guildId || '').trim() !== (dc.guildId || '')) discord.guildId = (d.guildId || '').trim();
+        const roles = {};
+        App.DISCORD_ROLES.forEach(({ id: k }) => { const v = (d['role:' + k] || '').trim(); if (v !== (dc.roles[k] || '')) roles[k] = v; });
+        if (Object.keys(roles).length) discord.roles = roles;
         if (!Object.keys(discord).length) return C.toast('Er is niets gewijzigd', 'red');
-        App.run(() => store.saveSettings({ discord }), discord.token ? 'Bot gekoppeld' : 'Kanalen opgeslagen');
+        App.run(() => store.saveSettings({ discord }), discord.token ? 'Bot gekoppeld' : 'Discord-instellingen opgeslagen');
       });
       el.addEventListener('click', async e => {
         if (e.target.closest('[data-unbot]')) {

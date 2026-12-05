@@ -45,7 +45,7 @@
           <td>${m.discordId
             ? `<div class="flex" style="gap:6px"><span class="mono">${U.esc(m.discordId)}</span><button class="btn btn-sm btn-icon btn-ghost" data-copy="${U.esc(m.discordId)}" title="Kopiëren">${I('copy', 13)}</button></div>`
             : `<button class="btn btn-sm" data-edit="${m.id}" title="Discord-ID invullen">${I('alert', 13)}ID invullen</button>`}</td>
-          <td>${C.roleBadge(m.role)}${nw ? ` <a href="#/warns" class="badge t-${nw >= App.WARNS.LIMIT ? 'red' : 'gold'} sm" title="Actieve warns">${I('alert', 12)}${nw}</a>` : ''}</td>
+          <td>${C.roleBadge(m.role)}${nw ? ` <a href="#/warns" class="badge t-${L.warnTone(nw)} sm" title="Actieve warns">${I('alert', 12)}${L.warnLabel(nw)}</a>` : ''}</td>
           <td class="r num">${U.num(w.qty)}</td>
           <td class="r money">${open.amount ? U.eur(open.amount) : '<span class="muted">—</span>'}</td>
           <td><div class="cell-actions">

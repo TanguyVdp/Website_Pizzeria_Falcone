@@ -9,7 +9,7 @@
   const U = App.U;
   const KEY = App.CONFIG.STORAGE_KEY;
   const SKEY = KEY + '-sessie';
-  const VERSION = 11;
+  const VERSION = 12;
   const DAY = 864e5;
   const listeners = new Set();
   let db = null;
@@ -140,19 +140,22 @@
       { memberId: 'm13', from: dk(-6), to: dk(-4), reason: 'andere', note: 'Verhuis', status: 'goedgekeurd', reply: '', reviewedBy: 'm3', ts: at(9, 12) }
     ].map(a => ({ id: U.uid(), ...a }));
     extra(at(0, 9, 40), 'afwezigheid', 'm12', `**Muis A.** meldt zich afwezig op ${U.dayLabel(dk(0))} (Ziek)`);
-    // warns: expires = laatste geldige dag ('YYYY-MM-DD'), null = blijvend
+    // warns: expires = de dag dat de warn vervalt ('YYYY-MM-DD'), altijd na App.WARNS.DAYS dagen
     const warns = [
-      ['m11', 'verwittiging', 'Onvriendelijk tegen klanten aan de toog', 'm3', 50, 14],
-      ['m8', 'verwittiging', 'Kassa niet afgesloten na de dienst', 'm4', 12, 30],
-      ['m13', 'verwittiging', 'Te laat op dienst zonder te verwittigen', 'm3', 6, 30],
-      ['m8', 'warn', 'Niet komen opdagen op een afgesproken dienst', 'm2', 2, 30],
-      ['m14', 'warn', 'Producten meegenomen zonder ze te registreren', 'm1', 1, 60]
-    ].map(([memberId, level, reason, byId, ago, days]) => {
+      ['m11', 'Onvriendelijk tegen klanten aan de toog', 'm3', 30],
+      ['m8', 'Kassa niet afgesloten na de dienst', 'm4', 11],
+      ['m13', 'Te laat op dienst zonder te verwittigen', 'm3', 6],
+      ['m8', 'Niet komen opdagen op een afgesproken dienst', 'm2', 2],
+      ['m14', 'Producten meegenomen zonder ze te registreren', 'm1', 1]
+    ].map(([memberId, reason, byId, ago]) => {
       const ts = at(ago, 20, 15);
-      const w = { id: U.uid(), memberId, level, reason, byId, ts, expires: days ? U.dkey(U.addDays(ts, days)) : null };
-      const by = members.find(x => x.id === byId), t = members.find(x => x.id === memberId);
-      logs.push({ id: U.uid(), ts, type: 'warn', actorId: byId, text: `**${by.name}** gaf **${t.name}** een **${App.L.warnLevel(level).label}**`, data: { memberId, level, reason, expires: w.expires, status: 'gegeven' } });
+      const w = { id: U.uid(), memberId, level: 'warn', reason, byId, ts, expires: U.dkey(U.addDays(ts, App.WARNS.DAYS)) };
       return w;
+    });
+    warns.forEach(w => {
+      const by = members.find(x => x.id === w.byId), t = members.find(x => x.id === w.memberId);
+      const n = warns.filter(x => x.memberId === w.memberId && x.ts <= w.ts && x.expires > U.dkey(w.ts)).length;
+      logs.push({ id: U.uid(), ts: w.ts, type: 'warn', actorId: w.byId, text: `**${by.name}** gaf **${t.name}** een warn (${App.L.warnLabel(n)})`, data: { memberId: w.memberId, reason: w.reason, expires: w.expires, active: n, status: 'gegeven' } });
     });
     logs.sort((a, b) => b.ts - a.ts);
 
@@ -172,7 +175,9 @@
         discord: {
           bot: false, botId: '',
           channels: Object.fromEntries(App.DISCORD_CHANNELS.map(c => [c.id, ''])),
-          status: {}
+          status: {},
+          // warn-rollen: server-ID + rol-ID per rol, en of de laatste rolwijziging lukte
+          guildId: '', roles: Object.fromEntries(App.DISCORD_ROLES.map(r => [r.id, ''])), roleStatus: {}
         }
       },
       members, products, entries, payouts, logs, absences, warns
@@ -209,6 +214,12 @@
   };
   const money = v => { const n = Number(String(v).replace(',', '.')); return Number.isFinite(n) && n >= 0 && n <= 1e7 ? Math.round(n * 100) / 100 : null; };
   const cleanName = v => String(v || '').trim().replace(/\s+/g, ' ');
+  // preview: doet alsof de bot de warn-rollen gaf (live: _warn_roles_sync in schema.sql)
+  const syncRoles = () => {
+    const dc = db.settings.discord;
+    if (!dc.bot || !dc.guildId) return;
+    App.DISCORD_ROLES.forEach(r => { if (dc.roles[r.id]) dc.roleStatus[r.id] = { code: 204, error: null, ts: Date.now() }; });
+  };
 
   /* ---------------- API ---------------- */
   const store = {
@@ -459,6 +470,18 @@
         if (!App.RULES.DISCORD_ID.test(id)) fail('ONGELDIG_KANAAL');
         if (dc.channels[k] !== id) { dc.channels[k] = id; delete dc.status[k]; changes.push(`#${k} gekoppeld`); }
       }
+      if (pd.guildId !== undefined) {
+        const g = String(pd.guildId || '').trim();
+        if (g && !App.RULES.DISCORD_ID.test(g)) fail('ONGELDIG_ROL_ID');
+        if (g !== dc.guildId) { dc.guildId = g; changes.push(g ? 'server gekoppeld' : 'server losgekoppeld'); }
+      }
+      for (const [k, v] of Object.entries(pd.roles || {})) {
+        if (!(k in dc.roles)) continue;
+        const id = String(v || '').trim();
+        if (id && !App.RULES.DISCORD_ID.test(id)) fail('ONGELDIG_ROL_ID');
+        if (dc.roles[k] !== id) { dc.roles[k] = id; delete dc.roleStatus[k]; changes.push(id ? `rol ${k} gekoppeld` : `rol ${k} losgekoppeld`); }
+      }
+      if (pd.guildId !== undefined || pd.roles) syncRoles();
       log('instelling', `**${m.name}** wijzigde de instellingen` + (changes.length ? ` · Discord: ${changes.join(', ')}` : ''));
       if (dc.bot && dc.channels['beheer-logs']) dc.status['beheer-logs'] = { code: 200, error: null, ts: Date.now() };
       emit();
@@ -526,7 +549,8 @@
     },
 
     /* --- warns (zelfde regels als fn_add_warn / fn_delete_warn) --- */
-    async addWarn({ memberId, level, reason, days }) {
+    // vervalt na App.WARNS.DAYS dagen; de 3de actieve warn = ontslagen (op inactief)
+    async addWarn({ memberId, reason }) {
       const m = need('personeel');
       await latency();
       const t = member(memberId);
@@ -534,18 +558,18 @@
       if (t.id === m.id) fail('ZELF');
       if (t.role === 'eigenaar') fail('EIGENAAR');
       if (can('personeel', t) && !can('instellingen', m)) fail('GEEN_RECHT');
-      if (!App.WARNS.LEVELS.some(l => l.id === level)) fail('ONGELDIGE_INSTELLING');
       reason = cleanName(reason).slice(0, App.WARNS.MAX_REASON);
       if (reason.length < 3) fail('REDEN_NODIG');
-      const d = int(days ?? App.WARNS.DEFAULT_DAYS, 0, 365);
-      if (d == null) fail('ONGELDIGE_INSTELLING');
-      const w = { id: U.uid(), memberId: t.id, level, reason, byId: m.id, ts: Date.now(), expires: d ? U.dkey(U.addDays(Date.now(), d)) : null };
+      const w = { id: U.uid(), memberId: t.id, level: 'warn', reason, byId: m.id, ts: Date.now(), expires: U.dkey(U.addDays(Date.now(), App.WARNS.DAYS)) };
       db.warns.push(w);
-      const active = db.warns.filter(x => x.memberId === t.id && App.L.warnActive(x)).length;
-      log('warn', `**${m.name}** gaf **${t.name}** een **${App.L.warnLevel(level).label}**`,
-        { memberId: t.id, level, reason, expires: w.expires, active, status: 'gegeven' });
+      const n = db.warns.filter(x => x.memberId === t.id && App.L.warnActive(x)).length;
+      const fired = n >= App.WARNS.LIMIT;
+      if (fired) t.active = false;
+      log('warn', fired ? `**${m.name}** gaf **${t.name}** een ${n}de warn: **ontslagen**` : `**${m.name}** gaf **${t.name}** een warn (${App.L.warnLabel(n)})`,
+        { memberId: t.id, reason, expires: w.expires, active: n, status: fired ? 'ontslagen' : 'gegeven' });
+      syncRoles();
       emit();
-      return w;
+      return { ...w, active: n, fired };
     },
     async deleteWarn(id) {
       const m = need('personeel');
@@ -555,8 +579,8 @@
       const t = member(w.memberId);
       if (w.memberId === m.id || (t && can('personeel', t) && !can('instellingen', m))) fail('GEEN_RECHT');
       db.warns = db.warns.filter(x => x !== w);
-      log('warn', `**${m.name}** trok de ${App.L.warnLevel(w.level).label.toLowerCase()} van **${t ? t.name : 'onbekend'}** in`,
-        { memberId: w.memberId, level: w.level, reason: w.reason, status: 'ingetrokken' });
+      log('warn', `**${m.name}** trok een warn van **${t ? t.name : 'onbekend'}** in`, { memberId: w.memberId, reason: w.reason, status: 'ingetrokken' });
+      syncRoles();
       emit();
     },
 

@@ -691,28 +691,35 @@ select.input { padding-right: 32px; appearance: none; background-image: url("dat
 .dc-group { font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-top: 6px; }
 
 /* ---------- warns ---------- */
-.lvl-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.lvl-grid .reason small { font-size: 11px; font-weight: 500; color: var(--muted); }
-.chips label.chip { cursor: pointer; position: relative; }
-.chips label.chip input { position: absolute; opacity: 0; pointer-events: none; }
-.chips label.chip:has(input:checked) { background: var(--ink); border-color: var(--ink); color: var(--cream); }
-.warn-dots { display: inline-flex; gap: 4px; align-items: center; vertical-align: middle; }
+.warn-dots { display: inline-flex; gap: 4px; align-items: center; vertical-align: middle; flex: none; }
 .warn-dots i { width: 10px; height: 10px; border-radius: 50%; background: var(--line); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .06); }
 .warn-dots i.on { background: var(--red); box-shadow: 0 0 0 2px var(--red-soft); }
+.warn-dots i.last { border-radius: 3px; }
+.warn-dots i.last.on { background: #3A2820; box-shadow: 0 0 0 2px #EADFD3; }
 .warn-row .warn-reason { font-size: 13.5px; color: var(--ink); }
-.warn-row.lvl-laatste:not(.past) { background: linear-gradient(90deg, #f3e6e2, transparent 70%); }
 .warn-ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--tone-soft); color: var(--tone); flex: none; }
-.warn-ic.t-ink { color: #3A2820; background: #EADFD3; }
-.warn-sum.is-limit, .warn-sum.is-limit .ic { color: var(--red-dark); }
+.warn-sum { display: flex; gap: 12px; align-items: center; font-size: 13px; color: var(--ink-2); padding: 12px 14px; border-radius: 12px; background: var(--paper-2); }
+.warn-sum:empty { display: none; }
+.warn-sum .warn-next { color: var(--red-dark); font-weight: 650; }
+.warn-sum.is-fire { background: #3A2820; color: #F5EDE0; align-items: flex-start; }
+.warn-sum.is-fire .ic { color: #ff8a7a; flex: none; margin-top: 1px; }
 .row.warn-limit { background: linear-gradient(90deg, var(--red-soft), transparent 75%); }
+.warn-ladder { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.wl-step { display: flex; gap: 12px; align-items: center; padding: 12px 16px; border-radius: 14px; background: var(--gold-soft); border: 1px solid #E8D3A6; color: #5E4211; }
+.wl-step b { display: block; font-size: 14px; }
+.wl-step span:not(.wl-n) { font-size: 12px; opacity: .8; }
+.wl-n { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: #fff7e6; font-weight: 800; flex: none; }
+.wl-step.t2 { background: var(--red-soft); border-color: #E9B8B3; color: var(--red-dark); }
+.wl-step.t2 .wl-n { background: #fff; }
+.wl-step.t3 { background: #3A2820; border-color: #3A2820; color: #F5EDE0; }
+.wl-step.t3 .wl-n { background: #5a3f33; color: #ff8a7a; }
 .warn-status { display: flex; align-items: center; gap: 16px; padding: 20px 22px; }
 .warn-status .ws-ic { width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; flex: none; }
 .warn-status .ws-title { font-family: 'Playfair Display', serif; font-size: 22px; font-weight: 700; }
 .warn-status .ws-sub { color: var(--ink-2); margin-top: 2px; }
-.warn-status.is-ok .ws-ic { background: var(--green-soft, #E3F1E8); color: var(--green); }
+.warn-status.is-ok .ws-ic { background: var(--green-soft); color: var(--green); }
 .warn-status.is-warn .ws-ic { background: var(--gold-soft); color: var(--gold-dark); }
 .warn-status.is-limit { border-color: #E9B8B3; background: linear-gradient(120deg, var(--red-soft), var(--paper) 60%); }
 .warn-status.is-limit .ws-ic { background: var(--red); color: #fff; }
 a.badge { text-decoration: none; }
-@media (max-width: 640px) { .lvl-grid { grid-template-columns: minmax(0, 1fr); } .lvl-grid .reason { flex-direction: row; justify-content: flex-start; padding: 10px 12px; text-align: left; } .lvl-grid .reason small { margin-left: auto; } }
-.reason.t-ink { --tone: #3A2820; --tone-soft: #EADFD3; }
+@media (max-width: 640px) { .warn-ladder { grid-template-columns: minmax(0, 1fr); } }

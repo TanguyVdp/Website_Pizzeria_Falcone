@@ -30,7 +30,7 @@ App.RULES = {
   MAX_QTY_PER_LINE: 500,        // max aantal stuks per product per invoer
   DISCORD_ID: /^\d{17,20}$/,    // geldig Discord-ID (ook voor kanaal-ID's)
   BOT_TOKEN: /^[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{20,}$/,
-  BOT_PERMISSIONS: 19456        // Kanalen bekijken + Berichten versturen + Links insluiten
+  BOT_PERMISSIONS: 268454912    // Kanalen bekijken + Berichten versturen + Links insluiten + Rollen beheren (warn-rollen)
 };
 
 // Categorieën = de blokken van de menukaart
@@ -111,19 +111,18 @@ App.ABSENCE = {
 };
 
 // Warns: enkel wie personeel beheert geeft warns; je ziet je eigen warns, de leiding ziet alles.
-// Een warn vervalt na een aantal dagen (of blijft). Bij LIMIT actieve warns: gesprek / ontslag bespreken.
-// ⚠️ soorten ook in schema.sql (warns.level, _warn_label)
+// Een warn vervalt na DAYS dagen. 1 actieve warn = rol "Warn 1", 2 = "Warn 2", de 3de = ontslagen (op inactief).
+// ⚠️ zelfde regels in schema.sql (fn_add_warn, _warn_roles_sync)
 App.WARNS = {
-  LIMIT: 3,
-  MAX_REASON: 300,
-  LEVELS: [
-    { id: 'verwittiging', label: 'Verwittiging', tone: 'gold', icon: 'info',  emoji: '🟡', hint: 'Lichte waarschuwing' },
-    { id: 'warn',         label: 'Warn',         tone: 'red',  icon: 'alert', emoji: '🟥', hint: 'Officiële warn' },
-    { id: 'laatste',      label: 'Laatste warn', tone: 'ink',  icon: 'ban',   emoji: '⛔', hint: 'Hierna volgt ontslag' }
-  ],
-  DAYS: [{ d: 14, label: '14 dagen' }, { d: 30, label: '30 dagen' }, { d: 60, label: '60 dagen' }, { d: 0, label: 'Blijvend' }],
-  DEFAULT_DAYS: 30
+  DAYS: 14,
+  LIMIT: 3,          // de 3de actieve warn = ontslag
+  MAX_REASON: 300
 };
+// Discord-rollen die de bot zelf geeft en weer afneemt (rol-ID per rol, bij Instellingen)
+App.DISCORD_ROLES = [
+  { id: 'warn-1', label: 'Warn 1', hint: 'Wie 1 actieve warn heeft' },
+  { id: 'warn-2', label: 'Warn 2', hint: 'Wie 2 actieve warns heeft (de volgende = ontslag)' }
+];
 
 App.ERR = {
   NIET_INGELOGD: 'Je bent niet (meer) ingelogd.',
@@ -152,5 +151,6 @@ App.ERR = {
   TOELICHTING_NODIG: 'Geef een korte toelichting bij "Andere".',
   REDEN_NODIG: 'Geef een duidelijke reden (minstens 3 tekens).',
   ZELF: 'Je kan jezelf geen warn geven.',
+  ONGELDIG_ROL_ID: 'Een server- of rol-ID bestaat uit 17 tot 20 cijfers (rechtsklik → ID kopiëren).',
   AL_INGESTELD: 'Het portaal is al opgestart: vraag de eigenaar om je toe te voegen.'
 };

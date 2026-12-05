@@ -99,6 +99,7 @@ create table if not exists settings (
   announcement_ts   timestamptz,
   announcement_by   uuid references members(id) on delete set null
 );
+alter table settings add column if not exists discord_guild_id text check (discord_guild_id ~ '^\d{17,20}$');   -- server-ID (warn-rollen)
 insert into settings (id) values (true) on conflict do nothing;
 
 -- Discord-bot: het token is geheim, enkel de database zelf leest het (geen leesrechten voor de site)
@@ -140,13 +141,27 @@ create index if not exists absences_member_idx on absences (member_id, date_from
 create table if not exists warns (
   id         uuid primary key default gen_random_uuid(),
   member_id  uuid not null references members(id) on delete cascade,
-  level      text not null check (level in ('verwittiging', 'warn', 'laatste')),
+  level      text not null default 'warn' check (level in ('verwittiging', 'warn', 'laatste')),   -- (vroeger soorten, nu altijd 'warn')
   reason     text not null check (char_length(reason) between 3 and 300),
   by_id      uuid references members(id) on delete set null,
   created_at timestamptz not null default now(),
-  expires_on date             -- laatste dag dat de warn telt; leeg = blijvend
+  expires_on date             -- de dag dat de warn vervalt (telt niet meer), altijd 14 dagen na het geven
 );
 create index if not exists warns_member_idx on warns (member_id, created_at);
+
+-- Discord-rollen die de bot geeft: "Warn 1" (1 actieve warn) en "Warn 2" (2). Rol-ID + antwoord van Discord op de laatste wijziging.
+create table if not exists discord_roles (
+  role       text primary key check (role in ('warn-1', 'warn-2')),
+  role_id    text not null check (role_id ~ '^\d{17,20}$'),
+  last_code  int,
+  last_error text,
+  last_ts    timestamptz
+);
+-- hoeveel actieve warns de bot het laatst verwerkte per persoon (zo weet het uurlijkse nazicht wat er veranderde)
+create table if not exists warn_role_state (
+  member_id uuid primary key references members(id) on delete cascade,
+  n         int not null default 0
+);
 -- oude koppeling via webhooks (vervangen door de bot)
 drop function if exists fn_webhook_channels();
 drop table if exists discord_webhooks;
@@ -342,6 +357,45 @@ exception when others then
   status := 0; content := sqlerrm;
 end $$;
 
+-- warn-rollen van één persoon gelijkzetten met zijn actieve warns: 1 → "Warn 1", 2 → "Warn 2", 0 of inactief (ontslagen) → geen.
+-- Enkel als het aantal veranderde (tenzij p_force). Via de extensie "http" (pg_net kan geen PUT).
+create or replace function _warn_roles_sync(p_member uuid, p_force boolean default false) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_m members; v_n int; v_old int; v_guild text; v_want boolean; r record; v_res record;
+begin
+  select * into v_m from members where id = p_member;
+  if v_m.id is null then return; end if;
+  v_n := case when v_m.active then (select count(*) from warns where member_id = p_member and (expires_on is null or expires_on > _today())) else 0 end;
+  select n into v_old from warn_role_state where member_id = p_member;
+  if not p_force and coalesce(v_old, 0) = v_n then return; end if;
+  select discord_guild_id into v_guild from settings where id;
+  -- niemand had een rol en er moet er ook geen komen → Discord niet lastigvallen
+  if v_guild is not null and v_m.discord_id is not null and exists (select 1 from discord_bot)
+     and not (v_n = 0 and coalesce(v_old, 0) = 0) then
+    for r in select role, role_id from discord_roles loop
+      v_want := (r.role = 'warn-1' and v_n = 1) or (r.role = 'warn-2' and v_n >= 2);
+      select * into v_res from _discord_api(case when v_want then 'PUT' else 'DELETE' end,
+        '/guilds/' || v_guild || '/members/' || v_m.discord_id || '/roles/' || r.role_id, case when v_want then '{}'::jsonb end);
+      if v_want or v_res.status <> 404 then   -- rol afnemen bij iemand die de server verliet: geen fout
+        update discord_roles set last_code = v_res.status, last_ts = now(),
+               last_error = case when v_res.status between 200 and 299 then null else left(v_res.content, 300) end
+          where role = r.role;
+      end if;
+    end loop;
+  end if;
+  insert into warn_role_state (member_id, n) values (p_member, v_n) on conflict (member_id) do update set n = excluded.n;
+exception when others then
+  null;   -- Discord mag een actie op de site nooit tegenhouden
+end $$;
+
+-- iedereen nakijken (uurlijks: warns die vervielen; na het wijzigen van de rollen: p_force)
+create or replace function _warn_roles_sync_all(p_force boolean default false) returns void
+language plpgsql security definer set search_path = public as $$
+declare r record;
+begin
+  for r in select id from members loop perform _warn_roles_sync(r.id, p_force); end loop;
+end $$;
+
 -- de ledenlijst als Discord-bericht (markdown). p_compact = zonder "aanwezig"-regels (als het te lang wordt)
 create or replace function _ledenlijst_text(p_compact boolean default false) returns text
 language plpgsql stable security definer set search_path = public as $$
@@ -462,7 +516,11 @@ begin
     end loop;
   exception when others then null;   -- antwoorden van Discord (net._http_response) niet leesbaar: geen status tonen
   end;
-  return json_build_object('bot', v_token is not null, 'botId', _discord_bot_id(v_token), 'channels', v_ch, 'status', v_st);
+  return json_build_object('bot', v_token is not null, 'botId', _discord_bot_id(v_token), 'channels', v_ch, 'status', v_st,
+    'guildId', (select discord_guild_id from settings where id),
+    'roles', (select coalesce(jsonb_object_agg(role, role_id), '{}') from discord_roles),
+    'roleStatus', (select coalesce(jsonb_object_agg(role, jsonb_build_object('code', last_code, 'ts', last_ts, 'error', last_error)), '{}')
+                   from discord_roles where last_code is not null));
 end $$;
 
 -- testbericht in elk gekoppeld kanaal
@@ -735,6 +793,7 @@ begin
   update members set active = coalesce(p_active, false) where id = p_id;
   perform _log('personeel', v_me.id, '**' || v_me.name || '** zette **' || v_t.name || '** ' || case when p_active then 'weer op actief' else 'op inactief' end,
                jsonb_build_object('memberId', p_id));
+  perform _warn_roles_sync(p_id);
 end $$;
 
 -- ---------- instellingen ----------
@@ -742,7 +801,7 @@ end $$;
 --            discord: { token: "…" (nieuw) | "" (behouden) | null (loskoppelen), channels: { kanaal: "kanaal-ID" | "" (loskoppelen) } } }
 create or replace function fn_save_settings(p_patch jsonb) returns void
 language plpgsql security definer set search_path = public, auth as $$
-declare v_me members := _need('instellingen'); v_n text; v_u int; v_g numeric; v_d jsonb; v_k text; v_v text; v_tok text; v_changes text[] := '{}';
+declare v_me members := _need('instellingen'); v_n text; v_u int; v_g numeric; v_d jsonb; v_k text; v_v text; v_tok text; v_changes text[] := '{}'; v_roles boolean := false;
 begin
   if p_patch ? 'name' then
     v_n := _clean(p_patch ->> 'name');
@@ -792,10 +851,34 @@ begin
         end if;
       end loop;
     end if;
+    -- warn-rollen: { guildId: "server-ID" | "", roles: { "warn-1": "rol-ID" | "" } }
+    if v_d ? 'guildId' then
+      v_v := nullif(trim(coalesce(v_d ->> 'guildId', '')), '');
+      if v_v !~ '^\d{17,20}$' then raise exception 'ONGELDIG_ROL_ID'; end if;
+      update settings set discord_guild_id = v_v where id and discord_guild_id is distinct from v_v;
+      if found then v_changes := v_changes || (case when v_v is null then 'server losgekoppeld' else 'server gekoppeld' end); v_roles := true; end if;
+    end if;
+    if jsonb_typeof(v_d -> 'roles') = 'object' then
+      for v_k, v_v in select * from jsonb_each_text(v_d -> 'roles') loop
+        if v_k not in ('warn-1', 'warn-2') then continue; end if;
+        v_v := trim(coalesce(v_v, ''));
+        if v_v = '' then
+          delete from discord_roles where role = v_k;
+          if found then v_changes := v_changes || ('rol ' || v_k || ' losgekoppeld'); v_roles := true; end if;
+        else
+          if v_v !~ '^\d{17,20}$' then raise exception 'ONGELDIG_ROL_ID'; end if;
+          insert into discord_roles (role, role_id) values (v_k, v_v)
+            on conflict (role) do update set role_id = excluded.role_id, last_code = null, last_error = null, last_ts = null
+            where discord_roles.role_id <> excluded.role_id;
+          if found then v_changes := v_changes || ('rol ' || v_k || ' gekoppeld'); v_roles := true; end if;
+        end if;
+      end loop;
+    end if;
   end if;
   perform _log('instelling', v_me.id, '**' || v_me.name || '** wijzigde de instellingen'
                || case when cardinality(v_changes) > 0 then ' · Discord: ' || array_to_string(v_changes, ', ') else '' end);
   if v_d is not null then perform _ledenlijst_sync(); end if;   -- nieuwe bot of nieuw kanaal → ledenlijst (opnieuw) plaatsen
+  if v_roles or v_d ? 'token' then perform _warn_roles_sync_all(true); end if;   -- rollen (opnieuw) geven aan wie warns heeft
 end $$;
 
 -- ---------- afwezigheid ----------
@@ -866,29 +949,34 @@ begin
 end $$;
 
 -- ---------- warns ----------
--- enkel met recht "personeel"; niet jezelf, niet de eigenaar, en leiding (manager) enkel door de (mede-)eigenaar
-create or replace function fn_add_warn(p_member uuid, p_level text, p_reason text, p_days int default 30) returns warns
+-- enkel met recht "personeel"; niet jezelf, niet de eigenaar, en leiding (manager) enkel door de (mede-)eigenaar.
+-- Een warn vervalt na 14 dagen. De 3de actieve warn = ontslagen (op inactief). Daarna de Discord-rollen bijwerken.
+drop function if exists fn_add_warn(uuid, text, text, int);
+create or replace function fn_add_warn(p_member uuid, p_reason text) returns json
 language plpgsql security definer set search_path = public, auth as $$
 declare
-  v_me members := _need('personeel'); v_t members; v_w warns; v_n int;
-  v_r text := left(_clean(p_reason), 300); v_d int := coalesce(p_days, 30);
+  v_me members := _need('personeel'); v_t members; v_w warns; v_n int; v_fired boolean;
+  v_r text := left(_clean(p_reason), 300);
 begin
-  select * into v_t from members where id = p_member and active;
+  select * into v_t from members where id = p_member and active for update;
   if v_t.id is null then raise exception 'NIET_GEVONDEN'; end if;
   if v_t.id = v_me.id then raise exception 'ZELF'; end if;
   if v_t.role = 'eigenaar' then raise exception 'EIGENAAR'; end if;
   if 'personeel' = any(_perms(v_t.role)) and not ('instellingen' = any(_perms(v_me.role))) then raise exception 'GEEN_RECHT'; end if;
-  if p_level is null or p_level not in ('verwittiging', 'warn', 'laatste') then raise exception 'ONGELDIGE_INSTELLING'; end if;
   if char_length(v_r) < 3 then raise exception 'REDEN_NODIG'; end if;
-  if v_d not between 0 and 365 then raise exception 'ONGELDIGE_INSTELLING'; end if;
   insert into warns (member_id, level, reason, by_id, expires_on)
-    values (v_t.id, p_level, v_r, v_me.id, case when v_d > 0 then _today() + v_d end)
+    values (v_t.id, 'warn', v_r, v_me.id, _today() + 14)
     returning * into v_w;
-  select count(*) into v_n from warns where member_id = v_t.id and (expires_on is null or expires_on >= _today());
-  perform _log('warn', v_me.id, '**' || v_me.name || '** gaf **' || v_t.name || '** een **' || _warn_label(p_level) || '**',
-    jsonb_build_object('memberId', v_t.id, 'level', p_level, 'reason', v_r, 'expires', v_w.expires_on, 'active', v_n,
-                       'status', 'gegeven', 'ping', v_t.discord_id));
-  return v_w;
+  select count(*) into v_n from warns where member_id = v_t.id and (expires_on is null or expires_on > _today());
+  v_fired := v_n >= 3;
+  if v_fired then update members set active = false where id = v_t.id; end if;
+  perform _log('warn', v_me.id,
+    case when v_fired then '**' || v_me.name || '** gaf **' || v_t.name || '** een ' || v_n || 'de warn: **ontslagen**'
+         else '**' || v_me.name || '** gaf **' || v_t.name || '** een warn (Warn ' || v_n || ')' end,
+    jsonb_build_object('memberId', v_t.id, 'reason', v_r, 'expires', v_w.expires_on, 'active', v_n,
+                       'status', case when v_fired then 'ontslagen' else 'gegeven' end, 'ping', v_t.discord_id));
+  perform _warn_roles_sync(v_t.id);
+  return json_build_object('warn', row_to_json(v_w), 'active', v_n, 'fired', v_fired);
 end $$;
 
 create or replace function fn_delete_warn(p_id uuid) returns void
@@ -902,8 +990,9 @@ begin
     raise exception 'GEEN_RECHT';
   end if;
   delete from warns where id = p_id;
-  perform _log('warn', v_me.id, '**' || v_me.name || '** trok de ' || lower(_warn_label(v_w.level)) || ' van **' || coalesce(v_t.name, 'onbekend') || '** in',
-    jsonb_build_object('memberId', v_w.member_id, 'level', v_w.level, 'reason', v_w.reason, 'status', 'ingetrokken'));
+  perform _log('warn', v_me.id, '**' || v_me.name || '** trok een warn van **' || coalesce(v_t.name, 'onbekend') || '** in',
+    jsonb_build_object('memberId', v_w.member_id, 'reason', v_w.reason, 'status', 'ingetrokken'));
+  perform _warn_roles_sync(v_w.member_id);
 end $$;
 
 -- ============================================================
@@ -929,16 +1018,17 @@ begin
     when 'afwezigheid' then case new.data ->> 'status' when 'aangevraagd' then '📅 Afwezigheid · te keuren'
                                  when 'goedgekeurd' then '✅ Afwezigheid · goedgekeurd' when 'afgekeurd' then '❌ Afwezigheid · afgekeurd'
                                  else '🗑️ Afwezigheid geschrapt' end
-    when 'warn' then case when new.data ->> 'status' = 'ingetrokken' then '↩️ Warn ingetrokken'
-                          else case new.data ->> 'level' when 'verwittiging' then '🟡 Verwittiging' when 'laatste' then '⛔ Laatste warn' else '🟥 Warn' end end
+    when 'warn' then case new.data ->> 'status' when 'ingetrokken' then '↩️ Warn ingetrokken'
+                          when 'ontslagen' then '🚫 Ontslagen · ' || coalesce(new.data ->> 'active', '3') || 'de warn'
+                          else '⚠️ Warn ' || coalesce(new.data ->> 'active', '1') end
     else new.type end;
   v_color := case new.type
     when 'productie' then 3046735 when 'verwijderd' then 11740702 when 'uitbetaling' then 13214247
     when 'prioriteit' then 11740702 when 'product' then 13214247
     when 'afwezigheid' then case new.data ->> 'status' when 'aangevraagd' then 13214247 when 'goedgekeurd' then 3046735
                                  when 'afgekeurd' then 11740702 else 7039851 end
-    when 'warn' then case when new.data ->> 'status' = 'ingetrokken' then 7039851
-                          else case new.data ->> 'level' when 'verwittiging' then 13214247 when 'laatste' then 3811360 else 11740702 end end
+    when 'warn' then case new.data ->> 'status' when 'ingetrokken' then 7039851 when 'ontslagen' then 3811360
+                          else case when new.data ->> 'active' = '1' then 13214247 else 11740702 end end
     else 7039851 end;
   if new.type = 'productie' and new.data ? 'amount' then
     v_fields := jsonb_build_array(
@@ -970,13 +1060,14 @@ begin
     v_fields := jsonb_build_array(jsonb_build_object('name', 'Reden', 'value', left(new.data ->> 'reason', 1000), 'inline', false));
     if new.data ->> 'status' = 'gegeven' then
       v_fields := v_fields
-        || jsonb_build_object('name', 'Telt tot', 'inline', true, 'value',
-             case when new.data ->> 'expires' is null then 'Blijvend' else 't.e.m. ' || _day_label((new.data ->> 'expires')::date) end)
-        || jsonb_build_object('name', 'Actieve warns', 'inline', true, 'value', coalesce(new.data ->> 'active', '1') || ' / 3');
-      if coalesce((new.data ->> 'active')::int, 0) >= 3 then
-        v_fields := v_fields || jsonb_build_object('name', '⚠️ Let op', 'inline', false,
-                                                   'value', 'Dit is de ' || (new.data ->> 'active') || 'e actieve warn: tijd voor een gesprek.');
+        || jsonb_build_object('name', 'Vervalt op', 'inline', true, 'value', _day_label((new.data ->> 'expires')::date))
+        || jsonb_build_object('name', 'Stand', 'inline', true, 'value', 'Warn ' || coalesce(new.data ->> 'active', '1') || ' van 2');
+      if new.data ->> 'active' = '2' then
+        v_fields := v_fields || jsonb_build_object('name', '⚠️ Let op', 'inline', false, 'value', 'Bij de volgende warn volgt ontslag.');
       end if;
+    elsif new.data ->> 'status' = 'ontslagen' then
+      v_fields := v_fields || jsonb_build_object('name', 'Gevolg', 'inline', false,
+                                                 'value', 'Ontslagen: staat op inactief en kan niet meer inloggen op het portaal.');
     end if;
   end if;
   if new.type = 'instelling' and new.data ? 'text' then
@@ -987,7 +1078,7 @@ begin
     'title', v_title, 'description', new.text, 'color', v_color, 'fields', v_fields,
     'timestamp', to_char(new.ts at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
     'footer', jsonb_build_object('text', 'Pizzeria Falcone · personeelsportaal')),
-    case when new.type = 'warn' and new.data ->> 'status' = 'gegeven' then new.data ->> 'ping' end);
+    case when new.type = 'warn' and new.data ->> 'status' in ('gegeven', 'ontslagen') then new.data ->> 'ping' end);
   return new;
 exception when others then
   return new;   -- Discord mag een actie op de site nooit tegenhouden
@@ -1005,6 +1096,7 @@ create trigger absences_ledenlijst after insert or update or delete on absences 
 -- elk kwartier: wie vandaag (niet meer) afwezig is verandert ook zonder dat er iets gewijzigd wordt
 do $$ begin
   perform cron.schedule('falcone-ledenlijst', '*/15 * * * *', 'select public._ledenlijst_sync()');
+  perform cron.schedule('falcone-warn-rollen', '5 * * * *', 'select public._warn_roles_sync_all()');   -- vervallen warns → rol eraf
 exception when others then raise notice 'pg_cron: ledenlijst niet ingepland (%)', sqlerrm;
 end $$;
 
@@ -1021,6 +1113,8 @@ alter table absences         enable row level security;
 alter table warns            enable row level security;
 alter table discord_bot      enable row level security;
 alter table discord_channels enable row level security;
+alter table discord_roles    enable row level security;
+alter table warn_role_state  enable row level security;
 
 -- leesrecht expliciet geven (werkt ook als "Grant API access to new tables" uit stond bij het aanmaken)
 grant usage on schema public to anon, authenticated;
@@ -1036,7 +1130,7 @@ begin
     execute format('revoke insert, update, delete, truncate on %I from anon, authenticated', t);
   end loop;
 end $$;
-revoke all on discord_bot, discord_channels from anon, authenticated;
+revoke all on discord_bot, discord_channels, discord_roles, warn_role_state from anon, authenticated;
 
 -- warns: je eigen warns, of alles met recht "personeel". Warn-logs (met de reden) enkel voor de leiding.
 drop policy if exists "personeel leest" on warns;
@@ -1055,6 +1149,8 @@ revoke execute on function _discord_send(text, jsonb, text) from public, anon, a
 revoke execute on function _discord_api(text, text, jsonb) from public, anon, authenticated;
 revoke execute on function _ledenlijst_sync(boolean) from public, anon, authenticated;
 revoke execute on function _ledenlijst_trigger() from public, anon, authenticated;
+revoke execute on function _warn_roles_sync(uuid, boolean) from public, anon, authenticated;
+revoke execute on function _warn_roles_sync_all(boolean) from public, anon, authenticated;
 grant execute on function _is_member(), _can(text), _my_member() to authenticated;   -- nodig voor de leesregels
 
 -- acties: enkel voor ingelogde gebruikers (elke functie controleert zelf de rechten)
