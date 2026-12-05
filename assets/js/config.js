@@ -9,7 +9,7 @@ App.views = {};
 App.CONFIG = {
   // Supabase-project (Project Settings → API). De publieke sleutel mag in de code staan:
   // de beveiliging zit in de database zelf (zie supabase/schema.sql).
-  supabase: { url: '', anonKey: '' },
+  supabase: { url: 'https://iejynmuecamidangfzzc.supabase.co', anonKey: 'sb_publishable_fZ1eNLrSNCfxeEmEj3sCZA_ozRr8Vru' },
   STORAGE_KEY: 'falcone-v1-demo'
 };
 // 'demo'     = nepdata in de browser (localStorage), raakt nooit de echte database
