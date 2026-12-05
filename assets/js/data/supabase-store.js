@@ -1,0 +1,259 @@
+/* ============================================================
+ * Supabase-store: de echte gedeelde database (zie supabase/schema.sql).
+ * Exact dezelfde methodes als de demo-store, zodat de views niets merken.
+ * Elke schrijfactie = één database-functie (fn_*) die zelf de rechten
+ * controleert en de logregel schrijft (die gaat automatisch naar Discord).
+ * Wijzigingen van collega's komen live binnen via Supabase Realtime.
+ * Enkel actief als App.CONFIG.mode === 'supabase'.
+ * ============================================================ */
+(function (App) {
+  if (App.CONFIG.mode !== 'supabase') return;
+  if (!window.supabase) { console.error('supabase-js niet geladen'); return; }
+
+  const sb = window.supabase.createClient(App.CONFIG.supabase.url, App.CONFIG.supabase.anonKey, {
+    auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'falcone-auth' }
+  });
+  const AFTER_LOGIN = 'falcone-after-login';   // pagina waar je was voor je naar Discord ging
+  const CHANNELS = ['productie-logs', 'uitbetalingen', 'beheer-logs'];
+  const listeners = new Set();
+  const t = v => (v ? Date.parse(v) : null);
+  const num = v => (v == null ? 0 : Number(v));
+
+  // status: 'anon' (niet ingelogd) | 'setup' (nog niemand in de lijst) | 'unlinked' | 'inactive' | 'member'
+  const auth = { status: 'anon', discordId: null, memberId: null, discordName: null };
+  const empty = () => ({
+    members: [], products: [], entries: [], payouts: [], logs: [],
+    settings: { name: 'Pizzeria Falcone', tagline: '', undoMinutes: 15, gvlvPrice: 200, announcement: null, discord: { channels: Object.fromEntries(CHANNELS.map(c => [c, ''])) } }
+  });
+  let db = empty();
+
+  /* ---------- fouten: Postgres "raise exception 'GEEN_RECHT'" → zelfde codes als de demo ---------- */
+  function errCode(error) {
+    const m = String((error && error.message) || '');
+    const k = m.match(/[A-Z][A-Z_]{3,}/);
+    if (k && App.ERR[k[0]]) return k[0];
+    console.error(error);
+    if (/schema cache|does not exist|Could not find the function/i.test(m)) return 'De database is nog niet (volledig) ingesteld — voer supabase/schema.sql uit.';
+    if (/JWT|token/i.test(m)) return 'NIET_INGELOGD';
+    return /fetch|network|Failed to/i.test(m) ? 'Geen verbinding met de database — probeer opnieuw.' : m || 'Er ging iets mis. Probeer opnieuw.';
+  }
+  async function rpc(fn, args) {
+    const { data, error } = await sb.rpc(fn, args || {});
+    if (error) throw new Error(errCode(error));
+    return data;
+  }
+  // PostgREST geeft max 1000 rijen per keer → per blok ophalen
+  async function all(table, order, asc = true, max = Infinity) {
+    const out = [];
+    for (let from = 0; from < max; from += 1000) {
+      const to = Math.min(from + 999, max - 1);
+      const { data, error } = await sb.from(table).select('*').order(order, { ascending: asc }).range(from, to);
+      if (error) throw new Error(errCode(error));
+      out.push(...data);
+      if (data.length < to - from + 1) break;
+    }
+    return out;
+  }
+
+  /* ---------- database-rij → zelfde vorm als de demo-store ---------- */
+  const mapMember = m => ({ id: m.id, name: m.name, discordId: m.discord_id, role: m.role, active: m.active, joinedAt: t(m.joined_at), note: m.note || '' });
+  const mapProduct = p => ({
+    id: p.id, name: p.name, cat: p.cat, desc: p.description || '', price: num(p.price), pay: num(p.pay),
+    priority: p.priority, stock: p.stock, target: p.target, active: p.active, adult: p.adult, order: p.sort_order
+  });
+  const mapEntry = e => ({
+    id: e.id, memberId: e.member_id, ts: t(e.ts), note: e.note || '', payoutId: e.payout_id,
+    items: (e.items || []).map(i => ({ productId: i.productId, name: i.name, qty: num(i.qty), pay: num(i.pay) }))
+  });
+  const mapPayout = p => ({ id: p.id, memberId: p.member_id, ts: t(p.ts), qty: p.qty, amount: num(p.amount), entryIds: p.entry_ids || [], byId: p.by_id });
+  const mapLog = l => ({ id: l.id, ts: t(l.ts), type: l.type, actorId: l.actor_id, text: l.text, data: l.data || {} });
+
+  let webhookChannels = [];
+  const LOADERS = {
+    members: async () => { db.members = (await all('members', 'joined_at')).map(mapMember); },
+    products: async () => { db.products = (await all('products', 'sort_order')).map(mapProduct); },
+    entries: async () => { db.entries = (await all('entries', 'ts')).map(mapEntry); },
+    payouts: async () => { db.payouts = (await all('payouts', 'ts')).map(mapPayout); },
+    logs: async () => { db.logs = (await all('logs', 'ts', false, 1500)).map(mapLog); },
+    settings: async () => {
+      const { data, error } = await sb.from('settings').select('*').eq('id', true).maybeSingle();
+      if (error) throw new Error(errCode(error));
+      try { webhookChannels = await rpc('fn_webhook_channels') || []; } catch (e) { webhookChannels = []; }
+      const s = data || {};
+      db.settings = {
+        name: s.name || 'Pizzeria Falcone', tagline: s.tagline || '',
+        undoMinutes: s.undo_minutes == null ? 15 : s.undo_minutes, gvlvPrice: num(s.gvlv_price),
+        announcement: s.announcement_text ? { text: s.announcement_text, ts: t(s.announcement_ts), byId: s.announcement_by } : null,
+        // enkel of een kanaal gekoppeld is — de webhook-URL zelf komt nooit naar de browser
+        discord: { channels: Object.fromEntries(CHANNELS.map(c => [c, webhookChannels.includes(c) ? 'gekoppeld' : ''])) }
+      };
+    }
+  };
+  const ALL = Object.keys(LOADERS);
+  // welke tabellen moeten opnieuw geladen worden na een actie
+  const AFTER = {
+    fn_log_production: ['entries', 'products', 'logs'],
+    fn_delete_entry: ['entries', 'products', 'logs'],
+    fn_set_priority: ['products', 'logs'],
+    fn_set_stock: ['products', 'logs'],
+    fn_set_announcement: ['settings', 'logs'],
+    fn_save_product: ['products', 'logs'],
+    fn_set_product_active: ['products', 'logs'],
+    fn_delete_product: ['products', 'logs'],
+    fn_payout: ['payouts', 'entries', 'logs'],
+    fn_payout_all: ['payouts', 'entries', 'logs'],
+    fn_save_member: ['members', 'logs'],
+    fn_set_member_active: ['members', 'logs'],
+    fn_save_settings: ['settings', 'logs']
+  };
+
+  async function load(names) {
+    await Promise.all([...new Set(names)].map(n => LOADERS[n]()));
+  }
+
+  /* ---------- hertekenen (niet terwijl iemand typt of een venster open staat) ---------- */
+  let pending = null;
+  const busy = () => {
+    const a = document.activeElement;
+    return (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.value) || document.querySelector('.overlay');
+  };
+  function emit(force) {
+    if (!force && busy()) {
+      if (!pending) pending = setInterval(() => { if (!busy()) { clearInterval(pending); pending = null; emit(true); } }, 700);
+      return;
+    }
+    listeners.forEach(fn => { try { fn(); } catch (e) { console.error(e); } });
+  }
+
+  // eigen actie: functie uitvoeren, betrokken tabellen herladen, hertekenen
+  async function act(fn, args) {
+    const res = await rpc(fn, args);
+    await load(AFTER[fn] || ALL);
+    emit(true);
+    return res;
+  }
+
+  /* ---------- live: wijzigingen van collega's ---------- */
+  let channel = null, dirty = new Set(), timer = null;
+  const TABLE_LOADER = { members: 'members', products: 'products', entries: 'entries', payouts: 'payouts', logs: 'logs', settings: 'settings' };
+  function startRealtime() {
+    if (channel) return;
+    channel = sb.channel('falcone-live');
+    Object.keys(TABLE_LOADER).forEach(table => {
+      channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => {
+        dirty.add(TABLE_LOADER[table]);
+        clearTimeout(timer);
+        timer = setTimeout(async () => {
+          const names = [...dirty]; dirty.clear();
+          try { await load(names); emit(); } catch (e) { console.warn(e); }
+        }, 300);
+      });
+    });
+    channel.subscribe();
+  }
+  function stopRealtime() { if (channel) { sb.removeChannel(channel); channel = null; } }
+
+  /* ---------- sessie ---------- */
+  async function refreshAuth() {
+    const { data: { session } } = await sb.auth.getSession();
+    const st = await rpc('fn_status');
+    const u = session && session.user;
+    auth.discordId = st.discord_id || null;
+    auth.memberId = st.member_id || null;
+    auth.discordName = u ? (u.user_metadata.full_name || u.user_metadata.name || u.user_metadata.user_name || null) : null;
+    auth.status = !session ? 'anon' : st.member_id ? 'member' : st.setup ? 'setup' : st.inactive ? 'inactive' : 'unlinked';
+  }
+  async function enter() {
+    await refreshAuth();
+    if (auth.status === 'member') { await load(ALL); startRealtime(); }
+    else { stopRealtime(); db = empty(); }
+  }
+
+  const store = {
+    mode: 'supabase',
+    get db() { return db; },
+    auth,
+
+    async init() {
+      await enter();
+      // terug van Discord: ?code=… uit de adresbalk halen en terug naar de pagina van voordien
+      if (/[?&](code|error)=/.test(location.search)) {
+        const back = sessionStorage.getItem(AFTER_LOGIN) || '#/overzicht';
+        sessionStorage.removeItem(AFTER_LOGIN);
+        history.replaceState(null, '', location.pathname + back);
+      }
+      sb.auth.onAuthStateChange(ev => {
+        if (ev === 'SIGNED_OUT') { auth.status = 'anon'; stopRealtime(); db = empty(); emit(true); }
+      });
+    },
+    subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    me() { const m = db.members.find(x => x.id === auth.memberId); return m && m.active ? m : null; },
+    can(perm, m = store.me()) { return !!m && (App.L.role(m.role).perms || []).includes(perm); },
+    member: id => db.members.find(m => m.id === id),
+    product: id => db.products.find(p => p.id === id),
+
+    /* --- sessie --- */
+    async login() { throw new Error('Log in met Discord.'); },
+    async loginDiscord() {
+      try { sessionStorage.setItem(AFTER_LOGIN, location.hash && location.hash !== '#/login' ? location.hash : '#/overzicht'); } catch (e) { /* privémodus */ }
+      const { error } = await sb.auth.signInWithOAuth({ provider: 'discord', options: { redirectTo: location.origin + location.pathname, scopes: 'identify' } });
+      if (error) throw new Error(errCode(error));
+      await new Promise(() => {});   // de browser gaat nu naar Discord
+    },
+    async logout() { await sb.auth.signOut(); auth.status = 'anon'; auth.memberId = null; stopRealtime(); db = empty(); emit(true); },
+    // eerste keer: jij wordt de eigenaar (enkel als er nog niemand in de lijst staat)
+    async setupOwner(name) { await rpc('fn_setup_owner', { p_name: name }); await enter(); emit(true); },
+    async recheck() { await enter(); emit(true); },
+
+    /* --- productie --- */
+    async logProduction(items, note) {
+      const clean = (items || []).filter(i => Number(i.qty)).map(i => ({ productId: i.productId, qty: Number(i.qty) }));
+      return act('fn_log_production', { p_items: clean, p_note: note || '' });
+    },
+    deleteEntry: id => act('fn_delete_entry', { p_id: id }),
+
+    /* --- prioriteiten & voorraad --- */
+    setPriority: (productId, prio) => act('fn_set_priority', { p_product: productId, p_prio: prio }),
+    setStock(productId, { stock, target }) {
+      const n = v => (v === undefined || v === '' ? null : Number(v));
+      const s = n(stock), tg = n(target);
+      if ((s != null && !Number.isInteger(s)) || (tg != null && !Number.isInteger(tg))) return Promise.reject(new Error('ONGELDIGE_VOORRAAD'));
+      return act('fn_set_stock', { p_product: productId, p_stock: s, p_target: tg });
+    },
+    setAnnouncement: text => act('fn_set_announcement', { p_text: text || '' }),
+
+    /* --- producten & prijzen --- */
+    async saveProduct(data) {
+      const money = v => { const x = Number(String(v ?? '').replace(',', '.')); return String(v ?? '').trim() !== '' && Number.isFinite(x) ? x : null; };
+      const target = Number(data.target ?? 0);
+      if (!Number.isInteger(target)) throw new Error('ONGELDIGE_VOORRAAD');
+      const row = await act('fn_save_product', {
+        p_id: data.id || null, p_name: data.name, p_cat: data.cat, p_desc: data.desc || '',
+        p_price: money(data.price), p_pay: money(data.pay), p_target: target, p_adult: !!data.adult
+      });
+      return row ? mapProduct(row) : null;
+    },
+    setProductActive: (id, active) => act('fn_set_product_active', { p_id: id, p_active: !!active }),
+    deleteProduct: id => act('fn_delete_product', { p_id: id }),
+
+    /* --- uitbetalingen --- */
+    async payout(memberId) { return mapPayout(await act('fn_payout', { p_member: memberId })); },
+    async payoutAll() { const r = await act('fn_payout_all'); return { count: r.count, total: num(r.total) }; },
+
+    /* --- personeel --- */
+    async saveMember(data) {
+      const row = await act('fn_save_member', {
+        p_id: data.id || null, p_name: data.name, p_discord_id: String(data.discordId || '').trim(), p_role: data.role, p_note: data.note || ''
+      });
+      return row ? mapMember(row) : null;
+    },
+    setMemberActive: (id, active) => act('fn_set_member_active', { p_id: id, p_active: !!active }),
+
+    /* --- instellingen --- */
+    saveSettings: patch => act('fn_save_settings', { p_patch: patch }),
+
+    exportJson() { return JSON.stringify(db, null, 2); }
+  };
+
+  App.store = store;
+})(window.App);

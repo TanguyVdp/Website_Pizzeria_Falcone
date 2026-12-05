@@ -9,7 +9,7 @@
   const U = App.U;
   const KEY = App.CONFIG.STORAGE_KEY;
   const SKEY = KEY + '-sessie';
-  const VERSION = 5;
+  const VERSION = 6;
   const DAY = 864e5;
   const listeners = new Set();
   let db = null;
@@ -143,8 +143,8 @@
           text: 'Er komt vanavond een groot event aan de pier — we hebben véél Margherita en Cappuccino nodig. Energy Vodka even niet maken tot nieuwe voorraad binnen is. Grazie mille!',
           ts: at(0, 12, 8), byId: 'm1'
         },
+        // per kanaal: webhook gekoppeld of niet (de URL zelf blijft live geheim in de database)
         discord: {
-          guildId: '',
           channels: { 'productie-logs': '', 'uitbetalingen': '', 'beheer-logs': '' }
         }
       },
@@ -410,12 +410,19 @@
       if (patch.tagline !== undefined) st.tagline = String(patch.tagline).trim().slice(0, 80);
       if (patch.undoMinutes !== undefined) { const u = int(patch.undoMinutes, 0, 1440); if (u == null) fail('ONGELDIGE_INSTELLING'); st.undoMinutes = u; }
       if (patch.gvlvPrice !== undefined) { const g = money(patch.gvlvPrice); if (g == null) fail('ONGELDIGE_PRIJS'); st.gvlvPrice = g; }
-      if (patch.discord) {
-        const ids = { ...patch.discord.channels, guild: patch.discord.guildId };
-        if (Object.values(ids).some(v => v && !/^\d{17,20}$/.test(String(v).trim()))) fail('ONGELDIG_DISCORD_ID');
-        st.discord = { guildId: String(patch.discord.guildId || '').trim(), channels: Object.fromEntries(Object.entries(patch.discord.channels || {}).map(([k, v]) => [k, String(v || '').trim()])) };
+      // webhooks: { kanaal: url | '' (behouden) | null (loskoppelen) } — zelfde regels als fn_save_settings
+      const linked = [], unlinked = [];
+      for (const [k, v] of Object.entries(patch.webhooks || {})) {
+        if (!(k in st.discord.channels)) continue;
+        if (v === null) { if (st.discord.channels[k]) unlinked.push(k); st.discord.channels[k] = ''; continue; }
+        const url = String(v || '').trim();
+        if (!url) continue;
+        if (!App.RULES.WEBHOOK.test(url)) fail('ONGELDIGE_WEBHOOK');
+        st.discord.channels[k] = 'gekoppeld'; linked.push(k);
       }
-      log('instelling', `**${m.name}** wijzigde de instellingen`);
+      log('instelling', `**${m.name}** wijzigde de instellingen` +
+        (linked.length ? ` · Discord gekoppeld: #${linked.join(', #')}` : '') +
+        (unlinked.length ? ` · Discord losgekoppeld: #${unlinked.join(', #')}` : ''));
       emit();
     },
 

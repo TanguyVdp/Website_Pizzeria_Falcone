@@ -7,18 +7,29 @@ window.App = window.App || {};
 App.views = {};
 
 App.CONFIG = {
-  // 'demo'     = nepdata in de browser (localStorage), raakt nooit een echte database
-  // 'supabase' = komt later: de gedeelde database + inloggen met Discord
-  mode: 'demo',
+  // Supabase-project (Project Settings → API). De publieke sleutel mag in de code staan:
+  // de beveiliging zit in de database zelf (zie supabase/schema.sql).
   supabase: { url: '', anonKey: '' },
   STORAGE_KEY: 'falcone-v1-demo'
 };
+// 'demo'     = nepdata in de browser (localStorage), raakt nooit de echte database
+// 'supabase' = de gedeelde database + inloggen met Discord
+// Lokaal openen (dubbelklik / localhost) of ?demo → demo. ?live forceert de echte database.
+App.CONFIG.mode = (() => {
+  const q = location.search;
+  if (/[?&]demo\b/.test(q)) return 'demo';
+  if (!App.CONFIG.supabase.url || !App.CONFIG.supabase.anonKey) return 'demo';
+  if (/[?&]live\b/.test(q)) return 'supabase';
+  const local = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  return local ? 'demo' : 'supabase';
+})();
 
 App.RULES = {
   WEEK_START: 1,                // 1 = maandag (uitbetalingsweek loopt ma → zo)
   UNDO_MINUTES: 15,             // zo lang kan een medewerker een eigen invoer nog verwijderen
   MAX_QTY_PER_LINE: 500,        // max aantal stuks per product per invoer
-  DISCORD_ID: /^\d{17,20}$/     // geldig Discord-ID
+  DISCORD_ID: /^\d{17,20}$/,    // geldig Discord-ID
+  WEBHOOK: /^https:\/\/(ptb\.|canary\.)?discord(app)?\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]+$/
 };
 
 // Categorieën = de blokken van de menukaart
@@ -39,6 +50,7 @@ App.PRIORITIES = [
 ];
 
 // Rollen. perms bepalen wat iemand ziet en mag.
+// ⚠️ De database controleert dezelfde rechten: hou _perms() in supabase/schema.sql gelijk.
 //  beheer      = Beheer-menu (prioriteiten, voorraad, producten & prijzen, uitbetalingen, logboek)
 //  personeel   = mensen toevoegen / rollen wijzigen
 //  instellingen= algemene instellingen + Discord
@@ -80,5 +92,7 @@ App.ERR = {
   AL_UITBETAALD: 'Deze invoer is al uitbetaald en kan niet meer verwijderd worden.',
   NIETS_OPEN: 'Er staat niets open om uit te betalen.',
   EIGENAAR: 'De eigenaar kan je niet verwijderen of degraderen.',
-  ONGELDIGE_VOORRAAD: 'Voer een geldig getal in.'
+  ONGELDIGE_VOORRAAD: 'Voer een geldig getal in.',
+  ONGELDIGE_WEBHOOK: 'Dat is geen geldige Discord-webhook (https://discord.com/api/webhooks/…).',
+  AL_INGESTELD: 'Het portaal is al opgestart: vraag de eigenaar om je toe te voegen.'
 };

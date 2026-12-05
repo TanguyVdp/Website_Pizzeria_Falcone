@@ -169,8 +169,18 @@
     if (['overzicht', 'invoeren', 'mijn', 'beheer/logboek', 'beheer/productie'].includes(parseHash().path)) App.render();
   }, 30000);
 
-  document.addEventListener('DOMContentLoaded', () => {
-    store.init();
+  document.addEventListener('DOMContentLoaded', async () => {
+    const root = document.getElementById('app');
+    root.innerHTML = `<div class="boot"><img src="assets/img/logo-wbg.png" alt=""><div class="boot-text">Even geduld…</div></div>`;
+    try {
+      await store.init();
+    } catch (e) {
+      console.error(e);
+      root.innerHTML = `<div class="boot"><img src="assets/img/logo-wbg.png" alt="">
+        <div class="boot-text">De database is niet bereikbaar.<br><span class="muted">${U.esc(U.friendlyError ? U.friendlyError(e) : e.message)}</span></div>
+        <button class="btn btn-primary" onclick="location.reload()">${I('refresh', 15)}Opnieuw proberen</button></div>`;
+      return;
+    }
     store.subscribe(App.render); // modals staan los van de view en blijven dus open
     App.render();
   });
