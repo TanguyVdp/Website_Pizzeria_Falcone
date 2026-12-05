@@ -39,11 +39,11 @@
         <div class="p-pay"><span><b>${U.eur(p.pay)}</b> per stuk</span><span class="p-line">${qty ? '= ' + U.eur(qty * p.pay) : ''}</span></div>
         ${stop ? `<div class="p-stop">${I('ban', 16)}Even niet maken — genoeg voorraad</div>` : `
           <div class="stepper">
-            <button type="button" data-step="-1" data-id="${p.id}" aria-label="Eén minder">${I('minus', 16)}</button>
+            <button type="button" data-step="-5" data-id="${p.id}" aria-label="5 minder">${I('minus', 16)}</button>
             <input type="number" inputmode="numeric" min="0" max="${App.RULES.MAX_QTY_PER_LINE}" data-qty="${p.id}" value="${qty || ''}" placeholder="0" aria-label="Aantal ${U.esc(p.name)}">
-            <button type="button" data-step="1" data-id="${p.id}" aria-label="Eén meer">${I('plus', 16)}</button>
+            <button type="button" data-step="5" data-id="${p.id}" aria-label="5 meer">${I('plus', 16)}</button>
           </div>
-          <div class="quick">${[5, 10, 25].map(n => `<button type="button" data-step="${n}" data-id="${p.id}">+${n}</button>`).join('')}</div>`}
+          <div class="quick">${[5, 20, 80].map(n => `<button type="button" data-step="${n}" data-id="${p.id}">+${n}</button>`).join('')}</div>`}
       </div>`;
   }
 
