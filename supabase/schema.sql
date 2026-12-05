@@ -5,17 +5,17 @@
 -- Opnieuw uitvoeren kan geen kwaad: bestaande data blijft staan.
 --
 -- Wat zit erin:
---   1. tabellen (members, products, entries, payouts, logs, settings, discord_webhooks)
+--   1. tabellen (members, products, entries, payouts, logs, settings, discord_bot, discord_channels)
 --   2. beveiliging: lezen kan enkel als actief personeelslid (inloggen met Discord),
 --      schrijven kan enkel via de functies hieronder — die controleren zelf de rechten
 --   3. alle acties van de site (fn_*), met dezelfde regels als de preview
---   4. elke logregel gaat automatisch naar het juiste Discord-kanaal (webhooks, geen bot nodig)
+--   4. elke logregel gaat automatisch naar het juiste Discord-kanaal (via je eigen Discord-bot)
 --   5. de producten van de menukaart als startdata
 --
 -- ⚠️ De rollen/rechten staan ook in assets/js/config.js (App.ROLES) — hou ze gelijk (_perms).
 -- ============================================================
 
-create extension if not exists pg_net;   -- voor de Discord-webhooks (maakt schema "net")
+create extension if not exists pg_net;   -- om berichten naar Discord te sturen (maakt schema "net")
 
 -- ============================================================
 -- 1. TABELLEN
@@ -93,11 +93,21 @@ create table if not exists settings (
 );
 insert into settings (id) values (true) on conflict do nothing;
 
--- Discord-webhooks: geheim, enkel de database zelf leest ze (geen leesrechten voor de site)
-create table if not exists discord_webhooks (
-  channel text primary key check (channel in ('productie-logs', 'uitbetalingen', 'beheer-logs')),
-  url     text not null
+-- Discord-bot: het token is geheim, enkel de database zelf leest het (geen leesrechten voor de site)
+create table if not exists discord_bot (
+  id    boolean primary key default true check (id),
+  token text not null
 );
+-- in welk Discord-kanaal elke soort log komt + het laatste verzoek (om te tonen of het aankwam)
+create table if not exists discord_channels (
+  channel      text primary key check (channel in ('productie-logs', 'uitbetalingen', 'beheer-logs')),
+  channel_id   text not null check (channel_id ~ '^\d{17,20}$'),
+  last_request bigint,
+  last_ts      timestamptz
+);
+-- oude koppeling via webhooks (vervangen door de bot)
+drop function if exists fn_webhook_channels();
+drop table if exists discord_webhooks;
 
 -- ============================================================
 -- 2. WIE BEN IK + RECHTEN
@@ -189,6 +199,36 @@ $$;
 create or replace function _clean(p text) returns text
 language sql immutable as $$ select regexp_replace(trim(coalesce(p, '')), '\s+', ' ', 'g'); $$;
 
+-- bot-ID uit het token halen (het eerste stuk van een bot-token is het ID in base64) → voor de uitnodigingslink
+create or replace function _discord_bot_id(p_token text) returns text
+language plpgsql immutable as $$
+declare v text := translate(split_part(coalesce(p_token, ''), '.', 1), '-_', '+/');
+begin
+  if v = '' then return null; end if;
+  v := convert_from(decode(v || repeat('=', (4 - length(v) % 4) % 4), 'base64'), 'UTF8');
+  return case when v ~ '^\d{17,20}$' then v end;
+exception when others then return null;
+end $$;
+
+-- één bericht (embed) via de bot naar een kanaal sturen; geeft het verzoek-ID terug of null
+create or replace function _discord_send(p_channel text, p_embed jsonb) returns bigint
+language plpgsql security definer set search_path = public, net as $$
+declare v_token text; v_cid text; v_req bigint;
+begin
+  select token into v_token from discord_bot where id;
+  select channel_id into v_cid from discord_channels where channel = p_channel;
+  if v_token is null or v_cid is null then return null; end if;
+  v_req := net.http_post(
+    url := 'https://discord.com/api/v10/channels/' || v_cid || '/messages',
+    body := jsonb_build_object('embeds', jsonb_build_array(p_embed), 'allowed_mentions', jsonb_build_object('parse', '[]'::jsonb)),
+    headers := jsonb_build_object('Content-Type', 'application/json', 'Authorization', 'Bot ' || v_token,
+                                  'User-Agent', 'DiscordBot (https://tanguyvdp.github.io/Website_Pizzeria_Falcone/, 1.0)'));
+  update discord_channels set last_request = v_req, last_ts = now() where channel = p_channel;
+  return v_req;
+exception when others then
+  return null;   -- Discord mag een actie op de site nooit tegenhouden
+end $$;
+
 create or replace function _log(p_type text, p_actor uuid, p_text text, p_data jsonb default '{}') returns void
 language sql security definer set search_path = public as $$
   insert into logs (type, actor_id, text, data) values (p_type, p_actor, p_text, coalesce(p_data, '{}'));
@@ -223,12 +263,48 @@ begin
   return v;
 end $$;
 
--- welke Discord-kanalen zijn gekoppeld (enkel de namen, nooit de URL)
-create or replace function fn_webhook_channels() returns text[]
+-- Discord: is de bot gekoppeld, welke kanalen, en kwam het laatste bericht aan? (nooit het token zelf)
+create or replace function fn_discord_status() returns json
 language plpgsql stable security definer set search_path = public, auth as $$
+declare v_token text; v_ch jsonb; v_st jsonb := '{}'; r record;
 begin
   perform _need();
-  return coalesce((select array_agg(channel order by channel) from discord_webhooks), '{}');
+  select token into v_token from discord_bot where id;
+  select coalesce(jsonb_object_agg(channel, channel_id), '{}') into v_ch from discord_channels;
+  begin
+    for r in select c.channel, c.last_ts, h.status_code, h.error_msg, h.content
+             from discord_channels c left join net._http_response h on h.id = c.last_request
+             where c.last_request is not null loop
+      v_st := v_st || jsonb_build_object(r.channel, jsonb_build_object(
+        'code', r.status_code, 'ts', r.last_ts,
+        'error', coalesce(r.error_msg, case when r.status_code >= 300 then left(r.content, 300) end)));
+    end loop;
+  exception when others then null;   -- antwoorden van Discord (net._http_response) niet leesbaar: geen status tonen
+  end;
+  return json_build_object('bot', v_token is not null, 'botId', _discord_bot_id(v_token), 'channels', v_ch, 'status', v_st);
+end $$;
+
+-- testbericht in elk gekoppeld kanaal
+create or replace function fn_discord_test() returns int
+language plpgsql security definer set search_path = public, auth as $$
+declare v_me members := _need('instellingen'); v_n int := 0; r record;
+begin
+  if not exists (select 1 from discord_bot) then raise exception 'GEEN_BOT'; end if;
+  for r in select channel from discord_channels order by channel loop
+    if _discord_send(r.channel, jsonb_build_object(
+         'title', '✅ Verbonden met het personeelsportaal',
+         'description', '**' || v_me.name || '** testte de koppeling. Vanaf nu komen hier: '
+           || case r.channel when 'productie-logs' then 'productie en verwijderde invoer.'
+                             when 'uitbetalingen' then 'alle uitbetalingen.'
+                             else 'prioriteiten, voorraad, producten, personeel en instellingen.' end,
+         'color', 3046735,
+         'timestamp', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+         'footer', jsonb_build_object('text', 'Pizzeria Falcone · personeelsportaal'))) is not null then
+      v_n := v_n + 1;
+    end if;
+  end loop;
+  if v_n = 0 then raise exception 'GEEN_KANALEN'; end if;
+  return v_n;
 end $$;
 
 -- ---------- productie ----------
@@ -468,10 +544,11 @@ begin
 end $$;
 
 -- ---------- instellingen ----------
--- p_patch: { name, tagline, undoMinutes, gvlvPrice, webhooks: { kanaal: url | "" (behouden) | null (loskoppelen) } }
+-- p_patch: { name, tagline, undoMinutes, gvlvPrice,
+--            discord: { token: "…" (nieuw) | "" (behouden) | null (loskoppelen), channels: { kanaal: "kanaal-ID" | "" (loskoppelen) } } }
 create or replace function fn_save_settings(p_patch jsonb) returns void
 language plpgsql security definer set search_path = public, auth as $$
-declare v_me members := _need('instellingen'); v_n text; v_u int; v_g numeric; v_k text; v_v jsonb; v_linked text[] := '{}'; v_unlinked text[] := '{}';
+declare v_me members := _need('instellingen'); v_n text; v_u int; v_g numeric; v_d jsonb; v_k text; v_v text; v_tok text; v_changes text[] := '{}';
 begin
   if p_patch ? 'name' then
     v_n := _clean(p_patch ->> 'name');
@@ -489,36 +566,52 @@ begin
     if v_g is null or v_g < 0 or v_g > 10000000 then raise exception 'ONGELDIGE_PRIJS'; end if;
     update settings set gvlv_price = v_g where id;
   end if;
-  if jsonb_typeof(p_patch -> 'webhooks') = 'object' then
-    for v_k, v_v in select * from jsonb_each(p_patch -> 'webhooks') loop
-      if v_k not in ('productie-logs', 'uitbetalingen', 'beheer-logs') then continue; end if;
-      if jsonb_typeof(v_v) = 'null' then
-        delete from discord_webhooks where channel = v_k;
-        if found then v_unlinked := v_unlinked || v_k; end if;
-      elsif trim(coalesce(v_v #>> '{}', '')) <> '' then
-        if trim(v_v #>> '{}') !~ '^https://(ptb\.|canary\.)?discord(app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]+$' then raise exception 'ONGELDIGE_WEBHOOK'; end if;
-        insert into discord_webhooks (channel, url) values (v_k, trim(v_v #>> '{}'))
-          on conflict (channel) do update set url = excluded.url;
-        v_linked := v_linked || v_k;
+  v_d := p_patch -> 'discord';
+  if jsonb_typeof(v_d) = 'object' then
+    if v_d ? 'token' then
+      if jsonb_typeof(v_d -> 'token') = 'null' then
+        delete from discord_bot where id;
+        if found then v_changes := v_changes || 'bot losgekoppeld'::text; end if;
+      elsif trim(coalesce(v_d ->> 'token', '')) <> '' then
+        v_tok := regexp_replace(trim(v_d ->> 'token'), '^Bot\s+', '', 'i');
+        if v_tok !~ '^[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{20,}$' or _discord_bot_id(v_tok) is null then
+          raise exception 'ONGELDIG_TOKEN';
+        end if;
+        insert into discord_bot (id, token) values (true, v_tok) on conflict (id) do update set token = excluded.token;
+        v_changes := v_changes || 'bot gekoppeld'::text;
       end if;
-    end loop;
+    end if;
+    if jsonb_typeof(v_d -> 'channels') = 'object' then
+      for v_k, v_v in select * from jsonb_each_text(v_d -> 'channels') loop
+        if v_k not in ('productie-logs', 'uitbetalingen', 'beheer-logs') then continue; end if;
+        v_v := trim(coalesce(v_v, ''));
+        if v_v = '' then
+          delete from discord_channels where channel = v_k;
+          if found then v_changes := v_changes || ('#' || v_k || ' losgekoppeld'); end if;
+        else
+          if v_v !~ '^\d{17,20}$' then raise exception 'ONGELDIG_KANAAL'; end if;
+          insert into discord_channels (channel, channel_id) values (v_k, v_v)
+            on conflict (channel) do update set channel_id = excluded.channel_id, last_request = null, last_ts = null
+            where discord_channels.channel_id <> excluded.channel_id;
+          if found then v_changes := v_changes || ('#' || v_k || ' gekoppeld'); end if;
+        end if;
+      end loop;
+    end if;
   end if;
   perform _log('instelling', v_me.id, '**' || v_me.name || '** wijzigde de instellingen'
-               || case when cardinality(v_linked) > 0 then ' · Discord gekoppeld: #' || array_to_string(v_linked, ', #') else '' end
-               || case when cardinality(v_unlinked) > 0 then ' · Discord losgekoppeld: #' || array_to_string(v_unlinked, ', #') else '' end);
+               || case when cardinality(v_changes) > 0 then ' · Discord: ' || array_to_string(v_changes, ', ') else '' end);
 end $$;
 
 -- ============================================================
--- 5. DISCORD: elke logregel → het juiste kanaal (via webhook)
+-- 5. DISCORD: elke logregel → het juiste kanaal (via de bot)
 -- ============================================================
 create or replace function _log_to_discord() returns trigger
-language plpgsql security definer set search_path = public, net as $$
-declare v_channel text; v_url text; v_title text; v_color int; v_fields jsonb := '[]';
+language plpgsql security definer set search_path = public as $$
+declare v_channel text; v_title text; v_color int; v_fields jsonb := '[]';
 begin
   v_channel := case new.type when 'productie' then 'productie-logs' when 'verwijderd' then 'productie-logs'
                              when 'uitbetaling' then 'uitbetalingen' else 'beheer-logs' end;
-  select url into v_url from discord_webhooks where channel = v_channel;
-  if v_url is null then return new; end if;
+  if not exists (select 1 from discord_channels where channel = v_channel) then return new; end if;
 
   v_title := case new.type
     when 'productie' then '🍕 Productie' when 'verwijderd' then '🗑️ Invoer verwijderd' when 'uitbetaling' then '💶 Uitbetaling'
@@ -535,20 +628,19 @@ begin
       v_fields := v_fields || jsonb_build_object('name', 'Notitie', 'value', left(new.data ->> 'note', 200), 'inline', false);
     end if;
   end if;
+  if new.type = 'uitbetaling' and new.data ? 'amount' then
+    v_fields := jsonb_build_array(
+      jsonb_build_object('name', 'Bedrag', 'value', _eur((new.data ->> 'amount')::numeric), 'inline', true),
+      jsonb_build_object('name', 'Stuks', 'value', coalesce(new.data ->> 'qty', '0'), 'inline', true));
+  end if;
   if new.type = 'instelling' and new.data ? 'text' then
     v_fields := jsonb_build_array(jsonb_build_object('name', 'Mededeling', 'value', left(new.data ->> 'text', 1000), 'inline', false));
   end if;
 
-  perform net.http_post(
-    url := v_url,
-    body := jsonb_build_object(
-      'username', 'Pizzeria Falcone',
-      'allowed_mentions', jsonb_build_object('parse', '[]'::jsonb),
-      'embeds', jsonb_build_array(jsonb_build_object(
-        'title', v_title, 'description', new.text, 'color', v_color, 'fields', v_fields,
-        'timestamp', to_char(new.ts at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
-        'footer', jsonb_build_object('text', 'Pizzeria Falcone · personeelsportaal')))),
-    headers := '{"Content-Type": "application/json"}'::jsonb);
+  perform _discord_send(v_channel, jsonb_build_object(
+    'title', v_title, 'description', new.text, 'color', v_color, 'fields', v_fields,
+    'timestamp', to_char(new.ts at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+    'footer', jsonb_build_object('text', 'Pizzeria Falcone · personeelsportaal')));
   return new;
 exception when others then
   return new;   -- Discord mag een actie op de site nooit tegenhouden
@@ -566,7 +658,8 @@ alter table entries          enable row level security;
 alter table payouts          enable row level security;
 alter table logs             enable row level security;
 alter table settings         enable row level security;
-alter table discord_webhooks enable row level security;
+alter table discord_bot      enable row level security;
+alter table discord_channels enable row level security;
 
 -- leesrecht expliciet geven (werkt ook als "Grant API access to new tables" uit stond bij het aanmaken)
 grant usage on schema public to anon, authenticated;
@@ -582,13 +675,14 @@ begin
     execute format('revoke insert, update, delete, truncate on %I from anon, authenticated', t);
   end loop;
 end $$;
-revoke all on discord_webhooks from anon, authenticated;
+revoke all on discord_bot, discord_channels from anon, authenticated;
 
 -- interne hulpfuncties niet rechtstreeks aanroepbaar vanaf de site
 revoke execute on function _log(text, uuid, text, jsonb) from public, anon, authenticated;
 revoke execute on function _need(text) from public, anon, authenticated;
 revoke execute on function _my_discord() from public, anon, authenticated;
 revoke execute on function _log_to_discord() from public, anon, authenticated;
+revoke execute on function _discord_send(text, jsonb) from public, anon, authenticated;
 grant execute on function _is_member() to authenticated;   -- nodig voor de leesregels
 
 -- acties: enkel voor ingelogde gebruikers (elke functie controleert zelf de rechten)

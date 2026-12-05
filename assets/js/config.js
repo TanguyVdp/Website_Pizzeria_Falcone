@@ -28,8 +28,9 @@ App.RULES = {
   WEEK_START: 1,                // 1 = maandag (uitbetalingsweek loopt ma → zo)
   UNDO_MINUTES: 15,             // zo lang kan een medewerker een eigen invoer nog verwijderen
   MAX_QTY_PER_LINE: 500,        // max aantal stuks per product per invoer
-  DISCORD_ID: /^\d{17,20}$/,    // geldig Discord-ID
-  WEBHOOK: /^https:\/\/(ptb\.|canary\.)?discord(app)?\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]+$/
+  DISCORD_ID: /^\d{17,20}$/,    // geldig Discord-ID (ook voor kanaal-ID's)
+  BOT_TOKEN: /^[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{20,}$/,
+  BOT_PERMISSIONS: 19456        // Kanalen bekijken + Berichten versturen + Links insluiten
 };
 
 // Categorieën = de blokken van de menukaart
@@ -93,6 +94,9 @@ App.ERR = {
   NIETS_OPEN: 'Er staat niets open om uit te betalen.',
   EIGENAAR: 'De eigenaar kan je niet verwijderen of degraderen.',
   ONGELDIGE_VOORRAAD: 'Voer een geldig getal in.',
-  ONGELDIGE_WEBHOOK: 'Dat is geen geldige Discord-webhook (https://discord.com/api/webhooks/…).',
+  ONGELDIG_TOKEN: 'Dat is geen geldig bot-token. Kopieer het opnieuw bij Developer Portal → Bot → Reset Token.',
+  ONGELDIG_KANAAL: 'Een kanaal-ID bestaat uit 17 tot 20 cijfers (rechtsklik op het kanaal → Kanaal-ID kopiëren).',
+  GEEN_BOT: 'Koppel eerst de bot (plak het bot-token).',
+  GEEN_KANALEN: 'Vul eerst minstens één kanaal-ID in.',
   AL_INGESTELD: 'Het portaal is al opgestart: vraag de eigenaar om je toe te voegen.'
 };

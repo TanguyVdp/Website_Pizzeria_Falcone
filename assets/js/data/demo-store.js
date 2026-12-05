@@ -9,7 +9,7 @@
   const U = App.U;
   const KEY = App.CONFIG.STORAGE_KEY;
   const SKEY = KEY + '-sessie';
-  const VERSION = 7;
+  const VERSION = 8;
   const DAY = 864e5;
   const listeners = new Set();
   let db = null;
@@ -143,9 +143,12 @@
           text: 'Er komt vanavond een groot event aan de pier — we hebben véél Margherita en Cappuccino nodig. Energy Vodka even niet maken tot nieuwe voorraad binnen is. Grazie mille!',
           ts: at(0, 12, 8), byId: 'm1'
         },
-        // per kanaal: webhook gekoppeld of niet (de URL zelf blijft live geheim in de database)
+        // Discord-bot: bot gekoppeld (het token zelf blijft live geheim in de database), kanaal-ID per kanaal,
+        // en per kanaal of het laatste bericht aankwam ({ code, error, ts })
         discord: {
-          channels: { 'productie-logs': '', 'uitbetalingen': '', 'beheer-logs': '' }
+          bot: false, botId: '',
+          channels: { 'productie-logs': '', 'uitbetalingen': '', 'beheer-logs': '' },
+          status: {}
         }
       },
       members, products, entries, payouts, logs
@@ -175,6 +178,11 @@
     if (db.logs.length > 1500) db.logs.length = 1500;
   };
   const int = (v, min = 0, max = 1e9) => { const n = Number(v); return Number.isFinite(n) && Math.floor(n) === n && n >= min && n <= max ? n : null; };
+  // bot-ID = eerste stuk van het token, base64 (zelfde als _discord_bot_id in schema.sql)
+  const botIdFromToken = tok => {
+    try { const id = atob(tok.split('.')[0].replace(/-/g, '+').replace(/_/g, '/')); return /^\d{17,20}$/.test(id) ? id : ''; }
+    catch (e) { return ''; }
+  };
   const money = v => { const n = Number(String(v).replace(',', '.')); return Number.isFinite(n) && n >= 0 && n <= 1e7 ? Math.round(n * 100) / 100 : null; };
   const cleanName = v => String(v || '').trim().replace(/\s+/g, ' ');
 
@@ -410,20 +418,38 @@
       if (patch.tagline !== undefined) st.tagline = String(patch.tagline).trim().slice(0, 80);
       if (patch.undoMinutes !== undefined) { const u = int(patch.undoMinutes, 0, 1440); if (u == null) fail('ONGELDIGE_INSTELLING'); st.undoMinutes = u; }
       if (patch.gvlvPrice !== undefined) { const g = money(patch.gvlvPrice); if (g == null) fail('ONGELDIGE_PRIJS'); st.gvlvPrice = g; }
-      // webhooks: { kanaal: url | '' (behouden) | null (loskoppelen) } — zelfde regels als fn_save_settings
-      const linked = [], unlinked = [];
-      for (const [k, v] of Object.entries(patch.webhooks || {})) {
-        if (!(k in st.discord.channels)) continue;
-        if (v === null) { if (st.discord.channels[k]) unlinked.push(k); st.discord.channels[k] = ''; continue; }
-        const url = String(v || '').trim();
-        if (!url) continue;
-        if (!App.RULES.WEBHOOK.test(url)) fail('ONGELDIGE_WEBHOOK');
-        st.discord.channels[k] = 'gekoppeld'; linked.push(k);
+      // discord: { token: '…' | '' (behouden) | null (loskoppelen), channels: { kanaal: id | '' } } — zelfde regels als fn_save_settings
+      const changes = [], dc = st.discord, pd = patch.discord || {};
+      if (pd.token === null) { if (dc.bot) changes.push('bot losgekoppeld'); dc.bot = false; dc.botId = ''; }
+      else if (String(pd.token || '').trim()) {
+        const tok = String(pd.token).trim().replace(/^Bot\s+/i, '');
+        const id = botIdFromToken(tok);
+        if (!App.RULES.BOT_TOKEN.test(tok) || !id) fail('ONGELDIG_TOKEN');
+        dc.bot = true; dc.botId = id; changes.push('bot gekoppeld');
       }
-      log('instelling', `**${m.name}** wijzigde de instellingen` +
-        (linked.length ? ` · Discord gekoppeld: #${linked.join(', #')}` : '') +
-        (unlinked.length ? ` · Discord losgekoppeld: #${unlinked.join(', #')}` : ''));
+      for (const [k, v] of Object.entries(pd.channels || {})) {
+        if (!(k in dc.channels)) continue;
+        const id = String(v || '').trim();
+        if (!id) { if (dc.channels[k]) changes.push(`#${k} losgekoppeld`); dc.channels[k] = ''; delete dc.status[k]; continue; }
+        if (!App.RULES.DISCORD_ID.test(id)) fail('ONGELDIG_KANAAL');
+        if (dc.channels[k] !== id) { dc.channels[k] = id; delete dc.status[k]; changes.push(`#${k} gekoppeld`); }
+      }
+      log('instelling', `**${m.name}** wijzigde de instellingen` + (changes.length ? ` · Discord: ${changes.join(', ')}` : ''));
+      if (dc.bot && dc.channels['beheer-logs']) dc.status['beheer-logs'] = { code: 200, error: null, ts: Date.now() };
       emit();
+    },
+
+    // preview: doet alsof elk gekoppeld kanaal het testbericht ontving
+    async testDiscord() {
+      need('instellingen');
+      await latency();
+      const dc = db.settings.discord;
+      if (!dc.bot) fail('GEEN_BOT');
+      const linked = Object.keys(dc.channels).filter(k => dc.channels[k]);
+      if (!linked.length) fail('GEEN_KANALEN');
+      linked.forEach(k => { dc.status[k] = { code: 200, error: null, ts: Date.now() }; });
+      emit();
+      return linked.length;
     },
 
     async resetDemo() {

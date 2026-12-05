@@ -24,7 +24,7 @@ m7/m8 shopmedewerker, m9–m14 kok). Geen leeftijden in de demodata: de repo is 
 - `App.store` — de enige plek die schrijft. Beide stores hebben **exact dezelfde methodes**: init (async in supabase),
   subscribe, me, can, member, product, login, loginDiscord, logout, logProduction, deleteEntry, setPriority, setStock,
   setAnnouncement, saveProduct, setProductActive, deleteProduct, payout, payoutAll, saveMember, setMemberActive,
-  saveSettings, exportJson (+ demo: resetDemo; supabase: auth, setupOwner, recheck).
+  saveSettings, testDiscord, exportJson (+ demo: resetDemo; supabase: auth, setupOwner, recheck).
 - Supabase: elke actie = één `fn_*` database-functie die zelf rechten controleert en de logregel schrijft. Foutcodes
   (`raise exception 'GEEN_RECHT'`) = de sleutels van `App.ERR`. Lezen via RLS (enkel actieve leden), live via Realtime.
 - `ui/components.js` (`App.C`) — badges, kpi, modal, confirm, toast, grafiek. `App.run(fn, okMsg)` = store-actie met toast.
@@ -37,9 +37,13 @@ m7/m8 shopmedewerker, m9–m14 kok). Geen leeftijden in de demodata: de repo is 
   momentopname (jsonb), zodat prijswijzigingen oude invoer niet veranderen.
 - `payouts` { id, memberId, ts, qty, amount, entryIds, byId }
 - `logs` { id, ts, type, actorId, text (Discord-markdown met **vet**), data } — type → kanaal via `App.LOG_TYPES`.
-  Een trigger (`_log_to_discord`, pg_net) post elke nieuwe logregel naar de webhook van dat kanaal.
-- `settings` { name, tagline, undoMinutes, gvlvPrice, announcement, discord: { channels: { kanaal: '' | 'gekoppeld' } } }
-- `discord_webhooks` (enkel SQL, geheim): webhook-URL per kanaal; de browser ziet alleen of een kanaal gekoppeld is.
+  Een trigger (`_log_to_discord` → `_discord_send`, pg_net) post elke nieuwe logregel via de bot naar dat kanaal
+  (Discord REST `POST /channels/{id}/messages`, `Authorization: Bot …`; geen gateway/hosting nodig).
+- `settings` { name, tagline, undoMinutes, gvlvPrice, announcement,
+  discord: { bot: bool, botId, channels: { kanaal: kanaal-ID | '' }, status: { kanaal: { code, error, ts } } } }
+  (live gevuld door `fn_discord_status`; `status` = antwoord van Discord op het laatste bericht, uit `net._http_response`).
+- `discord_bot` (enkel SQL, geheim): het bot-token — de browser ziet alleen óf het gekoppeld is (+ bot-ID voor de invite-link).
+  `discord_channels`: kanaal → kanaal-ID + laatste verzoek. Wijzigen via `fn_save_settings({ discord: { token, channels } })`.
 - Wijzig je rollen/rechten of logteksten? Doe het in `config.js`/`demo-store.js` **én** in `schema.sql` (`_perms`, fn_*).
   Database-wijzigingen na de eerste installatie: nieuw bestand `supabase/update-*.sql` (schema.sql opnieuw draaien kan ook).
 

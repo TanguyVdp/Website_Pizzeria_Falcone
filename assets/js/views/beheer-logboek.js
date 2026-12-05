@@ -75,7 +75,7 @@
               <div class="rows">
                 ${[...new Set(Object.values(App.LOG_TYPES).map(t => t.channel))].map(ch => `
                   <div class="row"><div class="grow">${C.chan(ch)}<div class="cell-sub" style="margin-top:4px">${Object.values(App.LOG_TYPES).filter(t => t.channel === ch).map(t => t.label).join(' · ')}</div></div>
-                  ${db.settings.discord.channels[ch] ? C.badge('Gekoppeld', 'green', 'check', 'sm') : C.badge('Nog niet', 'muted', '', 'sm')}</div>`).join('')}
+                  ${db.settings.discord.bot && db.settings.discord.channels[ch] ? C.badge('Gekoppeld', 'green', 'check', 'sm') : C.badge('Nog niet', 'muted', '', 'sm')}</div>`).join('')}
               </div>
               ${store.can('instellingen') ? `<div class="card-foot"><a href="#/beheer/instellingen" class="strong" style="color:var(--red)">Kanalen instellen →</a></div>` : ''}
             </div>

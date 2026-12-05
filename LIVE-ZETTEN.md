@@ -66,13 +66,25 @@ Die twee mag je gewoon doorsturen. Ze komen in `assets/js/config.js`, de beveili
 3. Ga naar **Personeel** → **Persoon toevoegen** en voeg iedereen toe met zijn Discord-ID en rol.
    Wie niet in de lijst staat, ziet na het inloggen zijn eigen Discord-ID om aan jou door te geven.
 
-## 8. Logs naar Discord (optioneel, kan altijd later)
+## 8. Logs naar Discord via je bot (kan altijd later)
 
-Maak in je Discord-server drie kanalen, bijvoorbeeld `#productie-logs`, `#uitbetalingen` en `#beheer-logs`.
-Per kanaal: **Kanaal bewerken** → **Integraties** → **Webhooks** → **Nieuwe webhook** → **Webhook-URL kopiëren**.
+De logs worden gepost door je eigen bot **Pizzeria Falcone**. Je gebruikt daarvoor dezelfde Discord-app als bij het inloggen.
 
-Plak de drie URL's op de site bij **Instellingen** → **Discord-logs** → **Opslaan**.
-Er verschijnt meteen een testbericht in `#beheer-logs`.
+1. **Token:** ga naar https://discord.com/developers/applications → *Pizzeria Falcone* → **Bot**.
+   - Zet **Public Bot** uit, zodat enkel jij hem kan uitnodigen.
+   - Klik **Reset Token** → **Copy**.
+2. Op de site: **Instellingen** → **Discord-bot** → plak het token bij *1 · Bot-token* → **Opslaan**.
+3. Klik op **Bot uitnodigen**, kies je server en klik **Autoriseren**.
+4. Maak in Discord drie kanalen, bijvoorbeeld `#productie-logs`, `#uitbetalingen` en `#beheer-logs`.
+   - Zet **Ontwikkelaarsmodus** aan: Instellingen → Geavanceerd.
+   - Rechtsklik op elk kanaal → **Kanaal-ID kopiëren** en plak het ID op de site.
+5. Klik **Opslaan** en daarna **Testbericht**.
+   - Bij elk kanaal toont de site na een paar seconden **Werkt** of een **Fout** met de reden.
+   - Is het een privékanaal? Geef de bot er dan *Kanaal bekijken*, *Berichten versturen* en *Links insluiten*.
+
+De bot staat in de ledenlijst als *offline*. Dat is normaal: hij post enkel berichten en hoeft niet online te zijn.
+
+> ⚠️ Plak het bot-token enkel op de site, nooit in een chat. Het wordt geheim bewaard in de database.
 
 ---
 

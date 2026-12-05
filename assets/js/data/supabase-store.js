@@ -23,7 +23,7 @@
   const auth = { status: 'anon', discordId: null, memberId: null, discordName: null };
   const empty = () => ({
     members: [], products: [], entries: [], payouts: [], logs: [],
-    settings: { name: 'Pizzeria Falcone', tagline: '', undoMinutes: 15, gvlvPrice: 200, announcement: null, discord: { channels: Object.fromEntries(CHANNELS.map(c => [c, ''])) } }
+    settings: { name: 'Pizzeria Falcone', tagline: '', undoMinutes: 15, gvlvPrice: 200, announcement: null, discord: { bot: false, botId: '', channels: Object.fromEntries(CHANNELS.map(c => [c, ''])), status: {} } }
   });
   let db = empty();
 
@@ -68,7 +68,6 @@
   const mapPayout = p => ({ id: p.id, memberId: p.member_id, ts: t(p.ts), qty: p.qty, amount: num(p.amount), entryIds: p.entry_ids || [], byId: p.by_id });
   const mapLog = l => ({ id: l.id, ts: t(l.ts), type: l.type, actorId: l.actor_id, text: l.text, data: l.data || {} });
 
-  let webhookChannels = [];
   const LOADERS = {
     members: async () => { db.members = (await all('members', 'joined_at')).map(mapMember); },
     products: async () => { db.products = (await all('products', 'sort_order')).map(mapProduct); },
@@ -78,14 +77,18 @@
     settings: async () => {
       const { data, error } = await sb.from('settings').select('*').eq('id', true).maybeSingle();
       if (error) throw new Error(errCode(error));
-      try { webhookChannels = await rpc('fn_webhook_channels') || []; } catch (e) { webhookChannels = []; }
+      let ds = null;
+      try { ds = await rpc('fn_discord_status'); } catch (e) { ds = null; }
+      ds = ds || {};
+      const status = {};
+      Object.entries(ds.status || {}).forEach(([k, v]) => { status[k] = { code: v.code, error: v.error || null, ts: t(v.ts) }; });
       const s = data || {};
       db.settings = {
         name: s.name || 'Pizzeria Falcone', tagline: s.tagline || '',
         undoMinutes: s.undo_minutes == null ? 15 : s.undo_minutes, gvlvPrice: num(s.gvlv_price),
         announcement: s.announcement_text ? { text: s.announcement_text, ts: t(s.announcement_ts), byId: s.announcement_by } : null,
-        // enkel of een kanaal gekoppeld is — de webhook-URL zelf komt nooit naar de browser
-        discord: { channels: Object.fromEntries(CHANNELS.map(c => [c, webhookChannels.includes(c) ? 'gekoppeld' : ''])) }
+        // enkel óf de bot gekoppeld is — het token zelf komt nooit naar de browser
+        discord: { bot: !!ds.bot, botId: ds.botId || '', channels: Object.fromEntries(CHANNELS.map(c => [c, (ds.channels || {})[c] || ''])), status }
       };
     }
   };
@@ -104,8 +107,12 @@
     fn_payout_all: ['payouts', 'entries', 'logs'],
     fn_save_member: ['members', 'logs'],
     fn_set_member_active: ['members', 'logs'],
-    fn_save_settings: ['settings', 'logs']
+    fn_save_settings: ['settings', 'logs'],
+    fn_discord_test: ['settings']
   };
+
+  // Discord antwoordt pas na een paar seconden: daarna de status opnieuw ophalen
+  const recheckDiscord = () => setTimeout(async () => { try { await load(['settings']); emit(); } catch (e) { /* stil */ } }, 3500);
 
   async function load(names) {
     await Promise.all([...new Set(names)].map(n => LOADERS[n]()));
@@ -250,7 +257,15 @@
     setMemberActive: (id, active) => act('fn_set_member_active', { p_id: id, p_active: !!active }),
 
     /* --- instellingen --- */
-    saveSettings: patch => act('fn_save_settings', { p_patch: patch }),
+    async saveSettings(patch) {
+      await act('fn_save_settings', { p_patch: patch });
+      if (patch.discord) recheckDiscord();
+    },
+    async testDiscord() {
+      const n = await act('fn_discord_test');
+      recheckDiscord();
+      return n;
+    },
 
     exportJson() { return JSON.stringify(db, null, 2); }
   };
