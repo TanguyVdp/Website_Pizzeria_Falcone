@@ -1,0 +1,432 @@
+/* ============================================================
+ * Demo-store: nepdata in localStorage.
+ * Heeft exact dezelfde methodes als de latere Supabase-store,
+ * zodat de views niet hoeven te veranderen. Elke schrijfactie
+ * controleert rechten (zoals de database dat later doet) en
+ * schrijft een logregel (die de Discord-bot later post).
+ * ============================================================ */
+(function (App) {
+  const U = App.U;
+  const KEY = App.CONFIG.STORAGE_KEY;
+  const SKEY = KEY + '-sessie';
+  const VERSION = 5;
+  const DAY = 864e5;
+  const listeners = new Set();
+  let db = null;
+  let session = null;
+
+  const fail = code => { throw new Error(code); };
+  const latency = () => U.wait(140);
+  const eur = U.eur;
+
+  /* ---------------- seed ---------------- */
+  function seed() {
+    let s = 1962;
+    const rand = () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const pick = a => a[Math.floor(rand() * a.length)];
+    const now = Date.now();
+    const today = U.startOfDay(now).getTime();
+    const at = (daysAgo, h, m = 0) => today - daysAgo * DAY + (h * 60 + m) * 60000;
+
+    // [id, naam, rol, Discord-ID, dagen in dienst]
+    const members = [
+      ['m1', 'Bob F.', 'eigenaar', '284019376512049152', 140],
+      ['m2', 'Lenny F.', 'mede-eigenaar', '301928475610293847', 140],
+      ['m3', 'Rico F.', 'manager', '419283746501928374', 110],
+      ['m4', 'Jeffry F.', 'manager', '520193847561029384', 95],
+      ['m5', 'Ralph F.', 'leverancier', '612039485761029348', 80],
+      ['m6', 'Tycho K.', 'leverancier', '701928374650192837', 60],
+      ['m7', 'Sem K.', 'shopmedewerker', '812039475610293847', 45],
+      ['m8', 'Stijn T.', 'shopmedewerker', '903817264510293846', 30],
+      ['m9', 'Ivar S.', 'kok', '357201948561029384', 120],
+      ['m10', 'Mike W.', 'kok', '468120395847102938', 100],
+      ['m11', 'Kees A.', 'kok', '579310284756102934', 70],
+      ['m12', 'Muis A.', 'kok', '680421937561029384', 40],
+      ['m13', 'Brammetje H.', 'kok', '791503846172039485', 20],
+      ['m14', 'Salih S.', 'kok', '842617390561028473', 9]
+    ].map(([id, name, role, discordId, d]) => ({ id, name, role, discordId, joinedAt: at(d, 19), active: true, note: '' }));
+
+    const products = [
+      ['margherita', 'Margherita', 'pizze', 'tomatensaus, mozzarella, verse basilicum', 30, 'urgent', 14, 80],
+      ['pepperoni', 'Pepperoni', 'pizze', 'pikante salami, mozzarella, oregano', 30, 'hoog', 31, 60],
+      ['pollo', 'Pollo', 'pizze', 'kip, mozzarella, rode ui, paprika', 30, 'normaal', 38, 50],
+      ['quattro', 'Quattro Formaggi', 'pizze', 'mozzarella, gorgonzola, parmigiano, fontina', 35, 'normaal', 27, 40],
+      ['lasagne', 'Lasagne Bolognese', 'piatti', 'het recept van Nonna Falcone', 35, 'hoog', 9, 40],
+      ['nachos', "Nacho's", 'stuzzichini', 'met gesmolten kaas en salsa', 20, 'laag', 64, 40],
+      ['tiramisu', 'Tiramisu', 'stuzzichini', 'mascarpone, espresso, cacao', 25, 'normaal', 22, 40],
+      ['cappuccino', 'Cappuccino', 'bevande', 'Italiaanse espresso met melkschuim', 15, 'urgent', 6, 60],
+      ['milkshake', 'Aardbeien Milkshake', 'bevande', 'verse aardbeien, vanille-ijs', 15, 'laag', 45, 30],
+      ['vodka', 'Energy Vodka', 'bevande', 'alleen voor volwassenen', 20, 'stop', 52, 30]
+    ].map(([id, name, cat, desc, pay, priority, stock, target], i) => ({ id, name, cat, desc, price: 100, pay, priority, stock, target, active: true, adult: id === 'vodka', order: i }));
+    const P = id => products.find(p => p.id === id);
+
+    const entries = [], payouts = [], logs = [];
+    const mk = (memberId, ts, items, note = '') => {
+      const e = { id: U.uid(), memberId, ts, items, note, payoutId: null };
+      entries.push(e);
+      const m = members.find(x => x.id === memberId);
+      logs.push({ id: U.uid(), ts, type: 'productie', actorId: memberId, text: `**${m.name}** registreerde ${items.map(i => `${i.qty}× ${i.name}`).join(', ')}`, data: { qty: items.reduce((a, i) => a + i.qty, 0), amount: items.reduce((a, i) => a + i.qty * i.pay, 0) } });
+      return e;
+    };
+    const makeable = products.filter(p => p.priority !== 'stop');
+    const qtys = [5, 10, 10, 15, 20, 20, 25, 30, 40];
+    const activity = { m1: .15, m2: .2, m3: .35, m4: .4, m5: .45, m6: .4, m7: .5, m8: .45, m9: .8, m10: .75, m11: .7, m12: .6, m13: .55, m14: .5 };
+
+    for (let d = 17; d >= 0; d--) {
+      for (const m of members) {
+        if (m.joinedAt > at(d, 23)) continue;
+        if (!m.active && d < 6) continue;
+        const n = rand() < activity[m.id] ? (rand() < .3 ? 2 : 1) : 0;
+        for (let k = 0; k < n; k++) {
+          let ts = at(d, 14 + Math.floor(rand() * 9), Math.floor(rand() * 60));
+          if (d === 0 && ts > now - 30 * 60000) ts = now - (35 + Math.floor(rand() * 240)) * 60000;
+          if (ts < today - d * DAY) continue;
+          const count = 1 + Math.floor(rand() * 3);
+          const pool = makeable.slice();
+          const items = [];
+          for (let c = 0; c < count; c++) {
+            const p = pool.splice(Math.floor(rand() * pool.length), 1)[0];
+            items.push({ productId: p.id, name: p.name, qty: pick(qtys), pay: p.pay });
+          }
+          mk(m.id, ts, items);
+        }
+      }
+    }
+    // verse invoer van Ivar, zodat "ongedaan maken" zichtbaar is in de demo
+    mk('m9', now - 4 * 60000, [
+      { productId: 'margherita', name: 'Margherita', qty: 20, pay: P('margherita').pay },
+      { productId: 'cappuccino', name: 'Cappuccino', qty: 15, pay: P('cappuccino').pay }
+    ]);
+
+    // vorige weken uitbetalen (elke zondagavond)
+    const curWeek = U.startOfWeek(now).getTime();
+    const groups = {};
+    for (const e of entries) {
+      if (e.ts >= curWeek) continue;
+      const wk = U.startOfWeek(e.ts).getTime();
+      (groups[e.memberId + '|' + wk] = groups[e.memberId + '|' + wk] || []).push(e);
+    }
+    let flip = 0;
+    for (const key of Object.keys(groups)) {
+      const [memberId, wk] = key.split('|');
+      const list = groups[key];
+      const ts = Number(wk) + 6 * DAY + (21 * 60 + 30 + (flip % 20)) * 60000;
+      const byId = (flip++ % 2) ? 'm1' : 'm2';
+      const qty = list.reduce((a, e) => a + e.items.reduce((b, i) => b + i.qty, 0), 0);
+      const amount = list.reduce((a, e) => a + e.items.reduce((b, i) => b + i.qty * i.pay, 0), 0);
+      const po = { id: U.uid(), memberId, ts, qty, amount, entryIds: list.map(e => e.id), byId };
+      payouts.push(po);
+      list.forEach(e => { e.payoutId = po.id; });
+      const m = members.find(x => x.id === memberId), by = members.find(x => x.id === byId);
+      logs.push({ id: U.uid(), ts, type: 'uitbetaling', actorId: byId, text: `**${by.name}** betaalde **${eur(amount)}** uit aan **${m.name}** (${qty} stuks)`, data: { memberId, amount, qty } });
+    }
+
+    const extra = (ts, type, actorId, text) => logs.push({ id: U.uid(), ts, type, actorId, text, data: {} });
+    extra(at(9, 19, 4), 'personeel', 'm1', '**Bob F.** voegde **Salih S.** toe als Kok');
+    extra(at(5, 18, 12), 'personeel', 'm2', '**Lenny F.** wijzigde de rol van **Jeffry F.**: Leverancier → Manager');
+    extra(at(3, 17, 40), 'product', 'm1', '**Bob F.** wijzigde **Quattro Formaggi**: uitbetaling € 30 → € 35');
+    extra(at(1, 20, 5), 'voorraad', 'm3', "**Rico F.** zette de voorraad van **Nacho's** op 64 / 40");
+    extra(at(0, 12, 2), 'prioriteit', 'm3', '**Rico F.** zette **Margherita** op **Urgent**');
+    extra(at(0, 12, 3), 'prioriteit', 'm3', '**Rico F.** zette **Cappuccino** op **Urgent**');
+    extra(at(0, 12, 5), 'prioriteit', 'm1', '**Bob F.** zette **Energy Vodka** op **Niet maken**');
+    extra(at(0, 12, 8), 'instelling', 'm1', '**Bob F.** plaatste een nieuwe mededeling');
+    logs.sort((a, b) => b.ts - a.ts);
+
+    return {
+      version: VERSION,
+      settings: {
+        name: 'Pizzeria Falcone',
+        tagline: 'La Famiglia · Est. 1962 · Napoli',
+        undoMinutes: App.RULES.UNDO_MINUTES,
+        gvlvPrice: 200,
+        announcement: {
+          text: 'Er komt vanavond een groot event aan de pier — we hebben véél Margherita en Cappuccino nodig. Energy Vodka even niet maken tot nieuwe voorraad binnen is. Grazie mille!',
+          ts: at(0, 12, 8), byId: 'm1'
+        },
+        discord: {
+          guildId: '',
+          channels: { 'productie-logs': '', 'uitbetalingen': '', 'beheer-logs': '' }
+        }
+      },
+      members, products, entries, payouts, logs
+    };
+  }
+
+  /* ---------------- opslag ---------------- */
+  function load() {
+    try {
+      const raw = U.storage.get(KEY);
+      const parsed = raw && JSON.parse(raw);
+      if (parsed && parsed.version === VERSION) return parsed;
+    } catch (e) { /* kapotte data → opnieuw seeden */ }
+    return null;
+  }
+  const save = () => U.storage.set(KEY, JSON.stringify(db));
+  const emit = () => { save(); listeners.forEach(fn => { try { fn(); } catch (e) { console.error(e); } }); };
+
+  /* ---------------- helpers ---------------- */
+  const member = id => db.members.find(m => m.id === id);
+  const product = id => db.products.find(p => p.id === id);
+  const me = () => { const m = member(session); return m && m.active ? m : null; };
+  const can = (perm, m = me()) => !!m && (App.L.role(m.role).perms || []).includes(perm);
+  const need = perm => { const m = me(); if (!m) fail('NIET_INGELOGD'); if (perm && !can(perm, m)) fail('GEEN_RECHT'); return m; };
+  const log = (type, text, data = {}) => {
+    db.logs.unshift({ id: U.uid(), ts: Date.now(), type, actorId: session, text, data });
+    if (db.logs.length > 1500) db.logs.length = 1500;
+  };
+  const int = (v, min = 0, max = 1e9) => { const n = Number(v); return Number.isFinite(n) && Math.floor(n) === n && n >= min && n <= max ? n : null; };
+  const money = v => { const n = Number(String(v).replace(',', '.')); return Number.isFinite(n) && n >= 0 && n <= 1e7 ? Math.round(n * 100) / 100 : null; };
+  const cleanName = v => String(v || '').trim().replace(/\s+/g, ' ');
+
+  /* ---------------- API ---------------- */
+  const store = {
+    mode: 'demo',
+    get db() { return db; },
+
+    init() {
+      db = load() || seed();
+      session = U.storage.get(SKEY);
+      // preview-snelkoppeling: index.html?als=m3 opent meteen als die persoon (enkel demo)
+      const als = new URLSearchParams(location.search).get('als');
+      if (als && member(als) && member(als).active) { session = als; U.storage.set(SKEY, als); }
+      save();
+    },
+    subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    me, can, member, product,
+
+    /* --- sessie --- */
+    async login(memberId) {
+      const m = member(memberId);
+      if (!m || !m.active) fail('NIET_GEVONDEN');
+      session = m.id; U.storage.set(SKEY, m.id); emit();
+    },
+    async loginDiscord() {
+      await U.wait(500);
+      const owner = db.members.find(m => m.role === 'eigenaar' && m.active);
+      return store.login(owner.id);
+    },
+    logout() { session = null; U.storage.del(SKEY); emit(); },
+
+    /* --- productie --- */
+    async logProduction(items, note) {
+      const m = need();
+      await latency();
+      const clean = [];
+      for (const it of items || []) {
+        if (!Number(it.qty)) continue;
+        const q = int(it.qty, 1, App.RULES.MAX_QTY_PER_LINE);
+        if (q == null) fail('ONGELDIG_AANTAL');
+        const p = product(it.productId);
+        if (!p || !p.active) fail('NIET_GEVONDEN');
+        if (p.priority === 'stop') fail('NIET_MAKEN');
+        clean.push({ productId: p.id, name: p.name, qty: q, pay: p.pay });
+      }
+      if (!clean.length) fail('LEEG');
+      const e = { id: U.uid(), memberId: m.id, ts: Date.now(), items: clean, note: String(note || '').trim().slice(0, 200), payoutId: null };
+      db.entries.push(e);
+      clean.forEach(i => { product(i.productId).stock += i.qty; });
+      const qty = clean.reduce((a, i) => a + i.qty, 0), amount = clean.reduce((a, i) => a + i.qty * i.pay, 0);
+      log('productie', `**${m.name}** registreerde ${App.L.itemsText(clean)}`, { qty, amount, note: e.note });
+      emit();
+      return { ...e, qty, amount };
+    },
+
+    async deleteEntry(id) {
+      const m = need();
+      await latency();
+      const e = db.entries.find(x => x.id === id);
+      if (!e) fail('NIET_GEVONDEN');
+      if (e.payoutId) fail('AL_UITBETAALD');
+      if (!can('beheer', m)) {
+        if (e.memberId !== m.id) fail('GEEN_RECHT');
+        if (App.L.undoMs(e) <= 0) fail('TE_LAAT');
+      }
+      db.entries = db.entries.filter(x => x !== e);
+      e.items.forEach(i => { const p = product(i.productId); if (p) p.stock = Math.max(0, p.stock - i.qty); });
+      const who = e.memberId === m.id ? 'eigen invoer' : `invoer van **${(member(e.memberId) || {}).name || 'onbekend'}**`;
+      log('verwijderd', `**${m.name}** verwijderde ${who}: ${App.L.itemsText(e.items)}`);
+      emit();
+    },
+
+    /* --- prioriteiten & voorraad --- */
+    async setPriority(productId, prio) {
+      const m = need('beheer');
+      const p = product(productId);
+      if (!p) fail('NIET_GEVONDEN');
+      if (!App.PRIORITIES.some(x => x.id === prio)) fail('ONGELDIGE_INSTELLING');
+      if (p.priority === prio) return;
+      p.priority = prio;
+      log('prioriteit', `**${m.name}** zette **${p.name}** op **${App.L.prio(prio).label}**`, { productId, prio });
+      emit();
+    },
+    async setStock(productId, { stock, target }) {
+      const m = need('beheer');
+      const p = product(productId);
+      if (!p) fail('NIET_GEVONDEN');
+      const s = stock === undefined ? p.stock : int(stock, 0, 100000);
+      const t = target === undefined ? p.target : int(target, 0, 100000);
+      if (s == null || t == null) fail('ONGELDIGE_VOORRAAD');
+      if (s === p.stock && t === p.target) return;
+      p.stock = s; p.target = t;
+      log('voorraad', `**${m.name}** zette de voorraad van **${p.name}** op ${s} / ${t}`, { productId, stock: s, target: t });
+      emit();
+    },
+    async setAnnouncement(text) {
+      const m = need('beheer');
+      await latency();
+      const t = String(text || '').trim().slice(0, 600);
+      db.settings.announcement = t ? { text: t, ts: Date.now(), byId: m.id } : null;
+      log('instelling', t ? `**${m.name}** plaatste een nieuwe mededeling` : `**${m.name}** verwijderde de mededeling`);
+      emit();
+    },
+
+    /* --- producten & prijzen --- */
+    async saveProduct(data) {
+      const m = need('beheer');
+      await latency();
+      const name = cleanName(data.name);
+      if (name.length < 2 || name.length > 40) fail('ONGELDIGE_NAAM');
+      if (db.products.some(p => p.id !== data.id && p.name.toLowerCase() === name.toLowerCase())) fail('NAAM_BESTAAT_AL');
+      const price = money(data.price), pay = money(data.pay);
+      if (price == null || pay == null) fail('ONGELDIGE_PRIJS');
+      const target = int(data.target ?? 0, 0, 100000);
+      if (target == null) fail('ONGELDIGE_VOORRAAD');
+      const cat = App.CATEGORIES.some(c => c.id === data.cat) ? data.cat : App.CATEGORIES[0].id;
+      const fields = { name, cat, desc: String(data.desc || '').trim().slice(0, 120), price, pay, target, adult: !!data.adult };
+
+      if (data.id) {
+        const p = product(data.id);
+        if (!p) fail('NIET_GEVONDEN');
+        const changes = [];
+        if (p.name !== name) changes.push(`naam "${p.name}" → "${name}"`);
+        if (p.price !== price) changes.push(`verkoopprijs ${eur(p.price)} → ${eur(price)}`);
+        if (p.pay !== pay) changes.push(`uitbetaling ${eur(p.pay)} → ${eur(pay)}`);
+        if (p.cat !== cat) changes.push(`categorie → ${App.L.cat(cat).label}`);
+        Object.assign(p, fields);
+        log('product', `**${m.name}** wijzigde **${name}**${changes.length ? ': ' + changes.join(', ') : ''}`, { productId: p.id });
+        emit();
+        return p;
+      }
+      const p = { id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + U.uid().slice(0, 4), ...fields, stock: 0, priority: 'normaal', active: true, order: db.products.length };
+      db.products.push(p);
+      log('product', `**${m.name}** voegde **${name}** toe (${eur(price)} · ${eur(pay)} per stuk)`, { productId: p.id });
+      emit();
+      return p;
+    },
+    async setProductActive(id, active) {
+      const m = need('beheer');
+      const p = product(id);
+      if (!p) fail('NIET_GEVONDEN');
+      p.active = !!active;
+      log('product', `**${m.name}** zette **${p.name}** ${active ? 'weer op de kaart' : 'van de kaart'}`, { productId: id });
+      emit();
+    },
+    async deleteProduct(id) {
+      const m = need('beheer');
+      await latency();
+      const p = product(id);
+      if (!p) fail('NIET_GEVONDEN');
+      db.products = db.products.filter(x => x !== p);
+      log('product', `**${m.name}** verwijderde **${p.name}**`, { productId: id });
+      emit();
+    },
+
+    /* --- uitbetalingen --- */
+    async payout(memberId) {
+      const m = need('beheer');
+      await latency();
+      const target = member(memberId);
+      if (!target) fail('NIET_GEVONDEN');
+      const open = db.entries.filter(e => e.memberId === memberId && !e.payoutId);
+      if (!open.length) fail('NIETS_OPEN');
+      const s = App.L.sum(open);
+      const po = { id: U.uid(), memberId, ts: Date.now(), qty: s.qty, amount: s.amount, entryIds: open.map(e => e.id), byId: m.id };
+      db.payouts.push(po);
+      open.forEach(e => { e.payoutId = po.id; });
+      log('uitbetaling', `**${m.name}** betaalde **${eur(s.amount)}** uit aan **${target.name}** (${s.qty} stuks)`, { memberId, amount: s.amount, qty: s.qty });
+      emit();
+      return po;
+    },
+    async payoutAll() {
+      need('beheer');
+      const ids = [...new Set(db.entries.filter(e => !e.payoutId).map(e => e.memberId))];
+      if (!ids.length) fail('NIETS_OPEN');
+      let total = 0;
+      for (const id of ids) total += (await store.payout(id)).amount;
+      return { count: ids.length, total };
+    },
+
+    /* --- personeel --- */
+    async saveMember(data) {
+      const m = need('personeel');
+      await latency();
+      const name = cleanName(data.name);
+      if (name.length < 2 || name.length > 40) fail('ONGELDIGE_NAAM');
+      const discordId = String(data.discordId || '').trim();
+      if (!App.RULES.DISCORD_ID.test(discordId)) fail('ONGELDIG_DISCORD_ID');
+      if (db.members.some(x => x.id !== data.id && x.discordId === discordId)) fail('DISCORD_AL_GEBRUIKT');
+      const role = App.ROLES.some(r => r.id === data.role) ? data.role : 'kok';
+      // alleen wie instellingen-recht heeft (eigenaar) mag iemand eigenaar maken
+      if (role === 'eigenaar' && !can('instellingen', m)) fail('GEEN_RECHT');
+      const note = String(data.note || '').trim().slice(0, 140);
+
+      if (data.id) {
+        const t = member(data.id);
+        if (!t) fail('NIET_GEVONDEN');
+        if (t.role === 'eigenaar' && role !== 'eigenaar' && db.members.filter(x => x.role === 'eigenaar' && x.active).length <= 1) fail('EIGENAAR');
+        if (t.role === 'eigenaar' && !can('instellingen', m)) fail('EIGENAAR');
+        const changes = [];
+        if (t.role !== role) changes.push(`rol ${App.L.role(t.role).label} → ${App.L.role(role).label}`);
+        if (t.name !== name) changes.push(`naam → ${name}`);
+        if (t.discordId !== discordId) changes.push('Discord-ID aangepast');
+        Object.assign(t, { name, discordId, role, note });
+        log('personeel', `**${m.name}** wijzigde **${name}**${changes.length ? ': ' + changes.join(', ') : ''}`, { memberId: t.id });
+        emit();
+        return t;
+      }
+      const t = { id: 'm' + U.uid().slice(0, 8), name, discordId, role, note, joinedAt: Date.now(), active: true };
+      db.members.push(t);
+      log('personeel', `**${m.name}** voegde **${name}** toe als ${App.L.role(role).label}`, { memberId: t.id });
+      emit();
+      return t;
+    },
+    async setMemberActive(id, active) {
+      const m = need('personeel');
+      await latency();
+      const t = member(id);
+      if (!t) fail('NIET_GEVONDEN');
+      if (t.role === 'eigenaar') fail('EIGENAAR');
+      t.active = !!active;
+      log('personeel', `**${m.name}** zette **${t.name}** ${active ? 'weer op actief' : 'op inactief'}`, { memberId: id });
+      emit();
+    },
+
+    /* --- instellingen --- */
+    async saveSettings(patch) {
+      const m = need('instellingen');
+      await latency();
+      const st = db.settings;
+      if (patch.name !== undefined) { const n = cleanName(patch.name); if (n.length < 2) fail('ONGELDIGE_NAAM'); st.name = n; }
+      if (patch.tagline !== undefined) st.tagline = String(patch.tagline).trim().slice(0, 80);
+      if (patch.undoMinutes !== undefined) { const u = int(patch.undoMinutes, 0, 1440); if (u == null) fail('ONGELDIGE_INSTELLING'); st.undoMinutes = u; }
+      if (patch.gvlvPrice !== undefined) { const g = money(patch.gvlvPrice); if (g == null) fail('ONGELDIGE_PRIJS'); st.gvlvPrice = g; }
+      if (patch.discord) {
+        const ids = { ...patch.discord.channels, guild: patch.discord.guildId };
+        if (Object.values(ids).some(v => v && !/^\d{17,20}$/.test(String(v).trim()))) fail('ONGELDIG_DISCORD_ID');
+        st.discord = { guildId: String(patch.discord.guildId || '').trim(), channels: Object.fromEntries(Object.entries(patch.discord.channels || {}).map(([k, v]) => [k, String(v || '').trim()])) };
+      }
+      log('instelling', `**${m.name}** wijzigde de instellingen`);
+      emit();
+    },
+
+    async resetDemo() {
+      await latency();
+      db = seed();
+      if (!member(session)) session = null;
+      emit();
+    },
+    exportJson() { return JSON.stringify(db, null, 2); }
+  };
+
+  App.store = store;
+})(window.App);

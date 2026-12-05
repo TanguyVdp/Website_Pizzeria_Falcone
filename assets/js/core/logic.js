@@ -1,0 +1,95 @@
+/* Rekenwerk & opzoekingen bovenop de store. Puur lezen, nooit schrijven. */
+(function (App) {
+  const U = App.U;
+  const L = {};
+  const db = () => App.store.db;
+  const DAY = 864e5;
+
+  L.prio = id => App.PRIORITIES.find(p => p.id === id) || App.PRIORITIES[2];
+  L.prioRank = id => { const i = App.PRIORITIES.findIndex(p => p.id === id); return i < 0 ? 2 : i; };
+  L.role = id => App.ROLES.find(r => r.id === id) || App.ROLES[App.ROLES.length - 1];
+  L.roleRank = id => App.ROLES.findIndex(r => r.id === id);
+  L.cat = id => App.CATEGORIES.find(c => c.id === id) || App.CATEGORIES[0];
+  L.member = id => db().members.find(m => m.id === id);
+  L.product = id => db().products.find(p => p.id === id);
+  L.memberName = id => (L.member(id) || {}).name || 'Onbekend';
+  L.firstName = m => String((m && m.name) || '').split(' ')[0];
+
+  // periodes: { from, to } in ms (to = exclusief)
+  L.week = (offset = 0) => { const f = U.addDays(U.startOfWeek(new Date()), offset * 7); return { from: f.getTime(), to: U.addDays(f, 7).getTime() }; };
+  L.today = () => { const f = U.startOfDay(new Date()).getTime(); return { from: f, to: f + DAY }; };
+  L.lastDays = n => { const to = U.startOfDay(new Date()).getTime() + DAY; return { from: to - n * DAY, to }; };
+  L.period = id => ({
+    vandaag: L.today(),
+    week: L.week(0),
+    vorige: L.week(-1),
+    maand: L.lastDays(30),
+    alles: { from: null, to: null }
+  }[id] || { from: null, to: null });
+  L.PERIODS = [
+    { id: 'vandaag', label: 'Vandaag' },
+    { id: 'week', label: 'Deze week' },
+    { id: 'vorige', label: 'Vorige week' },
+    { id: 'maand', label: '30 dagen' },
+    { id: 'alles', label: 'Alles' }
+  ];
+
+  L.entries = ({ memberId, from, to, productId, status } = {}) => db().entries.filter(e =>
+    (!memberId || e.memberId === memberId) &&
+    (from == null || e.ts >= from) &&
+    (to == null || e.ts < to) &&
+    (!productId || e.items.some(i => i.productId === productId)) &&
+    (!status || (status === 'open' ? !e.payoutId : !!e.payoutId))
+  ).sort((a, b) => b.ts - a.ts);
+
+  L.sum = entries => {
+    const r = { qty: 0, amount: 0, count: entries.length, byProduct: {} };
+    for (const e of entries) for (const i of e.items) {
+      r.qty += i.qty; r.amount += i.qty * i.pay;
+      const b = r.byProduct[i.productId] || (r.byProduct[i.productId] = { productId: i.productId, name: i.name, qty: 0, amount: 0 });
+      b.qty += i.qty; b.amount += i.qty * i.pay;
+    }
+    r.products = Object.values(r.byProduct).sort((a, b) => b.qty - a.qty);
+    return r;
+  };
+
+  L.open = memberId => L.sum(L.entries({ memberId, status: 'open' }));
+  L.openTotal = () => L.sum(L.entries({ status: 'open' }));
+
+  L.leaderboard = (from, to) => {
+    const map = {};
+    for (const e of L.entries({ from, to })) {
+      const r = map[e.memberId] || (map[e.memberId] = { memberId: e.memberId, qty: 0, amount: 0, count: 0 });
+      r.count++;
+      for (const i of e.items) { r.qty += i.qty; r.amount += i.qty * i.pay; }
+    }
+    return Object.values(map).map(r => ({ ...r, member: L.member(r.memberId) })).filter(r => r.member).sort((a, b) => b.qty - a.qty);
+  };
+
+  L.daily = (memberId, from, days) => Array.from({ length: days }, (_, i) => {
+    const d = U.addDays(from, i);
+    const s = L.sum(L.entries({ memberId, from: d.getTime(), to: U.addDays(d, 1).getTime() }));
+    return { date: d, qty: s.qty, amount: s.amount, today: U.dkey(d) === U.dkey(Date.now()) };
+  });
+
+  L.stockPct = p => p.target ? Math.max(0, Math.min(100, Math.round(p.stock / p.target * 100))) : 100;
+  L.stockTone = p => { const pct = L.stockPct(p); return pct < 30 ? 'red' : pct < 70 ? 'gold' : 'green'; };
+
+  // wat moet er gemaakt worden: prioriteit eerst, dan laagste voorraad
+  L.todo = () => db().products
+    .filter(p => p.active && p.priority !== 'stop')
+    .sort((a, b) => L.prioRank(a.priority) - L.prioRank(b.priority) || L.stockPct(a) - L.stockPct(b));
+
+  L.productsByCat = (onlyActive = false) => App.CATEGORIES.map(c => ({
+    cat: c,
+    items: db().products.filter(p => p.cat === c.id && (!onlyActive || p.active)).sort((a, b) => a.order - b.order)
+  })).filter(g => g.items.length);
+
+  L.undoMs = e => db().settings.undoMinutes * 60000 - (Date.now() - e.ts);
+  L.canDelete = (e, me) => !!me && !e.payoutId && (App.store.can('beheer') || (e.memberId === me.id && L.undoMs(e) > 0));
+
+  L.itemsText = items => items.map(i => `${i.qty}× ${i.name}`).join(', ');
+  L.payouts = memberId => db().payouts.filter(p => !memberId || p.memberId === memberId).sort((a, b) => b.ts - a.ts);
+
+  App.L = L;
+})(window.App);

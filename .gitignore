@@ -1,0 +1,9 @@
+# bronbestanden (staan al in assets/img)
+Foto's/
+# OneDrive-conflictkopieën
+*-MSI-*
+# lokaal
+.claude/
+*.log
+Thumbs.db
+desktop.ini
