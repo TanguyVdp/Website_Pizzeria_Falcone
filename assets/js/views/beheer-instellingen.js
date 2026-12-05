@@ -76,6 +76,7 @@
               <div class="field full"><label>Slogan</label><input class="input" name="tagline" value="${U.esc(st.tagline)}"></div>
               <div class="field"><label>Zelf ongedaan maken</label><div class="input-affix"><input class="input" name="undoMinutes" type="number" min="0" max="1440" value="${st.undoMinutes}" style="padding-left:12px"></div><span class="hint">Minuten dat een medewerker eigen invoer nog kan verwijderen</span></div>
               <div class="field"><label>GV·LV-prijs</label><div class="input-affix"><span class="affix">€</span><input class="input" name="gvlvPrice" inputmode="decimal" value="${st.gvlvPrice}"></div><span class="hint">Prijs glutenvrij & lactosevrij op de menukaart</span></div>
+              <div class="field"><label>Weekdoel</label><div class="input-affix"><input class="input" name="weekGoal" type="number" min="0" max="100000" value="${st.weekGoal ?? App.RULES.WEEK_GOAL}" style="padding-left:12px"><span class="affix" style="left:auto;right:12px">stuks</span></div><span class="hint">Per persoon per week (ma → zo). 0 = geen weekdoel</span></div>
               <div class="full flex" style="justify-content:flex-end"><button class="btn btn-primary">${I('check', 15)}Opslaan</button></div>
             </div>
           </form>

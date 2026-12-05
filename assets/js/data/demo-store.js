@@ -9,7 +9,7 @@
   const U = App.U;
   const KEY = App.CONFIG.STORAGE_KEY;
   const SKEY = KEY + '-sessie';
-  const VERSION = 12;
+  const VERSION = 13;
   const DAY = 864e5;
   const listeners = new Set();
   let db = null;
@@ -166,6 +166,7 @@
         tagline: 'La Famiglia · Est. 1962 · Napoli',
         undoMinutes: App.RULES.UNDO_MINUTES,
         gvlvPrice: 200,
+        weekGoal: App.RULES.WEEK_GOAL,
         announcement: {
           text: 'Er komt vanavond een groot event aan de pier — we hebben véél Margherita en Cappuccino nodig. Energy Vodka even niet maken tot nieuwe voorraad binnen is. Grazie mille!',
           ts: at(0, 12, 8), byId: 'm1'
@@ -454,6 +455,7 @@
       if (patch.tagline !== undefined) st.tagline = String(patch.tagline).trim().slice(0, 80);
       if (patch.undoMinutes !== undefined) { const u = int(patch.undoMinutes, 0, 1440); if (u == null) fail('ONGELDIGE_INSTELLING'); st.undoMinutes = u; }
       if (patch.gvlvPrice !== undefined) { const g = money(patch.gvlvPrice); if (g == null) fail('ONGELDIGE_PRIJS'); st.gvlvPrice = g; }
+      if (patch.weekGoal !== undefined) { const w = int(patch.weekGoal, 0, 100000); if (w == null) fail('ONGELDIGE_INSTELLING'); st.weekGoal = w; }
       // discord: { token: '…' | '' (behouden) | null (loskoppelen), channels: { kanaal: id | '' } } — zelfde regels als fn_save_settings
       const changes = [], dc = st.discord, pd = patch.discord || {};
       if (pd.token === null) { if (dc.bot) changes.push('bot losgekoppeld'); dc.bot = false; dc.botId = ''; }

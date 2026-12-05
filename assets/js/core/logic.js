@@ -72,6 +72,14 @@
     return { date: d, qty: s.qty, amount: s.amount, today: U.dkey(d) === U.dkey(Date.now()) };
   });
 
+  // productie per week (hele team of één persoon), de laatste n weken, oudste eerst
+  L.weekly = (n, memberId) => Array.from({ length: n }, (_, i) => {
+    const w = L.week(i - n + 1);
+    return { ...w, date: new Date(w.from), label: U.date(w.from), today: i === n - 1, ...L.sum(L.entries({ memberId, ...w })) };
+  });
+  // weekdoel per persoon (0 = geen)
+  L.weekGoal = () => { const g = db().settings.weekGoal; return g == null ? App.RULES.WEEK_GOAL : g; };
+
   /* ---------- afwezigheid ---------- */
   L.reason = id => App.ABSENCE.REASONS.find(r => r.id === id) || App.ABSENCE.REASONS[App.ABSENCE.REASONS.length - 1];
   L.absStatus = id => App.ABSENCE.STATUS[id] || App.ABSENCE.STATUS.aangevraagd;

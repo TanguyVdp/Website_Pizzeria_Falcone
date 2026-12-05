@@ -344,6 +344,19 @@ select.input { padding-right: 32px; appearance: none; background-image: url("dat
 .rank-line { display: flex; align-items: flex-start; gap: 10px; margin: 4px 16px 16px; padding: 11px 14px; border-radius: 12px; background: #FFF7EA; border: 1px solid #F0DFC2; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
 .rank-line svg { flex: none; margin-top: 1px; color: var(--red); }
 .rank-line b { color: var(--ink); }
+.kpi .k-of { font-family: var(--f-sans); font-size: 15px; font-weight: 650; color: var(--muted); }
+.goal-bar { height: 7px; border-radius: 99px; background: var(--paper-2); border: 1px solid var(--line-2); overflow: hidden; margin: 4px 0 7px; }
+.goal-bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #C8372D, #8E1C16); transition: width .4s; }
+.goal-bar.done i { background: linear-gradient(90deg, #3E9B62, #2E7D4F); }
+.goal-ok { display: inline-flex; align-items: center; gap: 4px; color: #2E7D4F; }
+.goal-hit { color: #2E7D4F; margin-right: 5px; vertical-align: -2px; }
+.wk-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 8px 20px; padding: 0 20px 18px; align-items: start; }
+.wk-grid .bars { padding: 6px 0 0; }
+.wk-grid .chart-legend { padding: 12px 0 0; }
+.wk-tbl td, .wk-tbl th { padding: 8px 12px; }
+.wk-tbl th.r, .wk-tbl td.r { text-align: right; }
+.wk-tbl tfoot td { border-top: 1px solid var(--line); font-weight: 750; background: var(--paper-2); }
+@media (max-width: 900px) { .wk-grid { grid-template-columns: 1fr; } }
 
 .stock { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .stock .s-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tone); flex: none; }

@@ -28,6 +28,7 @@ App.RULES = {
   WEEK_START: 1,                // 1 = maandag (uitbetalingsweek loopt ma → zo)
   UNDO_MINUTES: 15,             // zo lang kan een medewerker een eigen invoer nog verwijderen
   MAX_QTY_PER_LINE: 500,        // max aantal stuks per product per invoer
+  WEEK_GOAL: 400,               // standaard weekdoel: stuks per persoon per week (0 = geen weekdoel; aan te passen in Instellingen)
   DISCORD_ID: /^\d{17,20}$/,    // geldig Discord-ID (ook voor kanaal-ID's)
   BOT_TOKEN: /^[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{20,}$/,
   BOT_PERMISSIONS: 268454912    // Kanalen bekijken + Berichten versturen + Links insluiten + Rollen beheren (warn-rollen)
@@ -88,7 +89,8 @@ App.DISCORD_CHANNELS = [
   { id: 'beheer-logs',    group: 'Logs', hint: 'Voorraad, producten, personeel en instellingen' },
   { id: 'warns',          group: 'Team', hint: 'Elke warn (met een ping naar die persoon) en elke ingetrokken warn. Leeg = in #beheer-logs', fallback: 'beheer-logs' },
   { id: 'afwezigheid',    group: 'Team', hint: 'Elke afwezigheidsmelding, en of ze goedgekeurd is' },
-  { id: 'ledenlijst',     group: 'Team', hint: 'Eén bericht met het hele team (aanwezig / afwezig), wordt automatisch bijgewerkt' }
+  { id: 'ledenlijst',     group: 'Team', hint: 'Eén bericht met het hele team (aanwezig / afwezig), wordt automatisch bijgewerkt' },
+  { id: 'weekdoel',       group: 'Team', hint: 'Eén bericht per week met wie het weekdoel haalde, wordt bijgewerkt telkens iemand het haalt' }
 ];
 
 // Afwezigheid (zoals bij Varrios): melden met periode + reden; wie personeel beheert keurt goed of af.

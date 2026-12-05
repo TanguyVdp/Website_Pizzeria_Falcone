@@ -36,6 +36,18 @@
       const feed = db.logs.filter(l => ['productie', 'uitbetaling', 'prioriteit'].includes(l.type)).slice(0, 7);
       const ann = db.settings.announcement;
       const lastPay = L.payouts(me.id)[0];
+      const goal = L.weekGoal(), goalPct = goal ? Math.min(100, Math.round(myWeek.qty / goal * 100)) : 0;
+      const weeks = L.weekly(8);
+      const best = weeks.reduce((a, w) => (w.qty > a.qty ? w : a), weeks[0]);
+      const past = weeks.slice(0, -1).filter(w => w.qty);   // gemiddelde van de vorige weken waarin er gewerkt werd
+      const avg = past.length ? Math.round(past.reduce((a, w) => a + w.qty, 0) / past.length) : 0;
+      // tabel: per product de laatste 4 weken (enkel wat er gemaakt is)
+      const w4 = weeks.slice(-4);
+      const prodRows = [...new Set(w4.flatMap(w => w.products.map(p => p.productId)))].map(id => {
+        const per = w4.map(w => (w.byProduct[id] || {}).qty || 0);
+        const name = (L.product(id) || {}).name || w4.map(w => w.byProduct[id]).filter(Boolean).pop().name;
+        return { id, name, per, total: per.reduce((a, b) => a + b, 0) };
+      }).sort((a, b) => b.per[3] - a.per[3] || b.total - a.total);
 
       const heroLine = urgent.length
         ? `Er ${urgent.length === 1 ? 'staat' : 'staan'} <b>${urgent.length} ${U.plural(urgent.length, 'product', 'producten')}</b> op urgent: ${urgent.map(p => U.esc(p.name)).join(' & ')}. Daar begin je best mee.`
@@ -67,7 +79,12 @@
 
         <div class="grid g-4 mt">
           ${C.kpi({ label: 'Mijn openstaand saldo', value: U.eur(myOpen.amount), sub: myOpen.qty ? `${U.num(myOpen.qty)} stuks nog niet uitbetaald` : 'Alles is uitbetaald', icon: 'wallet', tone: 'gold', cls: 'accent' })}
-          ${C.kpi({ label: 'Deze week gemaakt', value: U.num(myWeek.qty), sub: `${myWeek.count} ${U.plural(myWeek.count, 'invoer', 'invoeren')} · ${U.eur(myWeek.amount)}`, icon: 'pizza', tone: 'red' })}
+          ${goal ? C.kpi({ label: 'Deze week gemaakt', icon: 'pizza', tone: myWeek.qty >= goal ? 'green' : 'red', cls: 'kpi-goal',
+              value: `${U.num(myWeek.qty)}<span class="k-of"> / ${U.num(goal)}</span>`,
+              sub: `<div class="goal-bar ${myWeek.qty >= goal ? 'done' : ''}"><i style="width:${goalPct}%"></i></div>`
+                + (myWeek.qty >= goal ? `<b class="goal-ok">${I('target', 13)}Weekdoel gehaald!</b>` : `Nog <b>${U.num(goal - myWeek.qty)}</b> voor je weekdoel`)
+                + ` · ${U.eur(myWeek.amount)}` })
+            : C.kpi({ label: 'Deze week gemaakt', value: U.num(myWeek.qty), sub: `${myWeek.count} ${U.plural(myWeek.count, 'invoer', 'invoeren')} · ${U.eur(myWeek.amount)}`, icon: 'pizza', tone: 'red' })}
           ${C.kpi({ label: 'Mijn plaats deze week', value: myRank ? '#' + myRank : '—', sub: myRank ? `van ${board.length} actieve collega's` : 'Nog niets gemaakt deze week', icon: 'trophy', tone: 'green' })}
           ${C.kpi({ label: 'Team vandaag', value: U.num(teamToday.qty), sub: `stuks door ${new Set(L.entries(td).map(e => e.memberId)).size} collega's`, icon: 'users', tone: 'muted' })}
         </div>
@@ -97,7 +114,7 @@
                   <span class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</span>
                   ${C.person(r.member, C.roleBadge(r.member.role, 'sm'), 'sm')}
                   <div class="grow"></div>
-                  <div class="r"><div class="strong num">${U.num(r.qty)}</div><div class="cell-sub">stuks</div></div>
+                  <div class="r"><div class="strong num">${goal && r.qty >= goal ? `<span class="goal-hit" title="Weekdoel gehaald">${I('target', 14)}</span>` : ''}${U.num(r.qty)}</div><div class="cell-sub">stuks</div></div>
                 </div>`).join('') || C.empty('trophy', 'Nog geen productie', 'De eerste invoer van de week staat bovenaan.')}
             </div>
             ${rankLine ? `<div class="rank-line">${I(rankLine.icon, 16)}<span>${rankLine.text}</span></div>` : ''}
@@ -118,6 +135,25 @@
           <div class="card">
             ${C.cardHead('Laatste activiteit', 'Wat er net gebeurd is in de zaak', '', 'clock')}
             <div class="feed">${feed.map(C.feedItem).join('') || C.empty('clock', 'Nog stil', '')}</div>
+          </div>
+        </div>
+
+        <div class="card mt">
+          ${C.cardHead('Productie per week', 'Alles wat het team gemaakt heeft, per week (maandag tot zondag)', '', 'chart')}
+          <div class="wk-grid">
+            <div>
+              ${C.bars(weeks)}
+              <div class="chart-legend">
+                <div><strong>${U.num(weeks[7].qty)}</strong>stuks deze week</div>
+                <div><strong>${avg ? U.num(avg) : '—'}</strong>gemiddeld per week</div>
+                <div><strong>${best.qty ? U.num(best.qty) : '—'}</strong>${best.qty ? 'beste week · ' + best.label : 'nog geen productie'}</div>
+              </div>
+            </div>
+            <div class="table-wrap">${prodRows.length ? `<table class="tbl wk-tbl">
+              <thead><tr><th>Product</th>${w4.map((w, i) => `<th class="r ${i < 2 ? 'hide-sm' : ''}">${i === 3 ? 'Deze week' : i === 2 ? 'Vorige week' : 'Week ' + w.label}</th>`).join('')}</tr></thead>
+              <tbody>${prodRows.map(p => `<tr><td class="strong">${U.esc(p.name)}</td>${p.per.map((q, i) => `<td class="r num ${i === 3 ? 'strong' : ''} ${i < 2 ? 'hide-sm' : ''} ${q ? '' : 'muted'}">${q ? U.num(q) : '—'}</td>`).join('')}</tr>`).join('')}</tbody>
+              <tfoot><tr><td>Totaal</td>${w4.map((w, i) => `<td class="r num ${i === 3 ? 'strong' : ''} ${i < 2 ? 'hide-sm' : ''}">${U.num(w.qty)}</td>`).join('')}</tr></tfoot>
+            </table>` : C.empty('chart', 'Nog geen productie', 'Zodra er iets ingevoerd is, zie je hier per week wat er gemaakt werd.')}</div>
           </div>
         </div>`;
     }

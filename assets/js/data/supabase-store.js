@@ -24,7 +24,7 @@
   const auth = { status: 'anon', discordId: null, memberId: null, discordName: null };
   const empty = () => ({
     members: [], products: [], entries: [], payouts: [], logs: [], absences: [], warns: [],
-    settings: { name: 'Pizzeria Falcone', tagline: '', undoMinutes: 15, gvlvPrice: 200, announcement: null, discord: { bot: false, botId: '', channels: Object.fromEntries(CHANNELS.map(c => [c, ''])), status: {}, guildId: '', roles: Object.fromEntries(ROLES.map(r => [r, ''])), roleStatus: {} } }
+    settings: { name: 'Pizzeria Falcone', tagline: '', undoMinutes: 15, gvlvPrice: 200, weekGoal: App.RULES.WEEK_GOAL, announcement: null, discord: { bot: false, botId: '', channels: Object.fromEntries(CHANNELS.map(c => [c, ''])), status: {}, guildId: '', roles: Object.fromEntries(ROLES.map(r => [r, ''])), roleStatus: {} } }
   });
   let db = empty();
 
@@ -98,6 +98,7 @@
       db.settings = {
         name: s.name || 'Pizzeria Falcone', tagline: s.tagline || '',
         undoMinutes: s.undo_minutes == null ? 15 : s.undo_minutes, gvlvPrice: num(s.gvlv_price),
+        weekGoal: s.week_goal == null ? App.RULES.WEEK_GOAL : s.week_goal,
         announcement: s.announcement_text ? { text: s.announcement_text, ts: t(s.announcement_ts), byId: s.announcement_by } : null,
         // enkel óf de bot gekoppeld is — het token zelf komt nooit naar de browser
         discord: {

@@ -10,7 +10,7 @@
 --      schrijven kan enkel via de functies hieronder — die controleren zelf de rechten
 --   3. alle acties van de site (fn_*), met dezelfde regels als de preview
 --   4. elke logregel gaat automatisch naar het juiste Discord-kanaal (via je eigen Discord-bot)
---   5. afwezigheid + de ledenlijst in Discord (één bericht dat de bot zelf bijwerkt) + warns
+--   5. afwezigheid + de ledenlijst en het weekdoel in Discord (berichten die de bot zelf bijwerkt) + warns
 --   6. de producten van de menukaart als startdata
 --
 -- ⚠️ De rollen/rechten staan ook in assets/js/config.js (App.ROLES) — hou ze gelijk (_perms).
@@ -100,6 +100,7 @@ create table if not exists settings (
   announcement_by   uuid references members(id) on delete set null
 );
 alter table settings add column if not exists discord_guild_id text check (discord_guild_id ~ '^\d{17,20}$');   -- server-ID (warn-rollen)
+alter table settings add column if not exists week_goal int not null default 400 check (week_goal between 0 and 100000);   -- stuks per persoon per week, 0 = geen
 insert into settings (id) values (true) on conflict do nothing;
 
 -- Discord-bot: het token is geheim, enkel de database zelf leest het (geen leesrechten voor de site)
@@ -118,8 +119,9 @@ alter table discord_channels add column if not exists message_id   text;   -- le
 alter table discord_channels add column if not exists content_hash text;   -- ledenlijst: enkel bijwerken als er iets veranderde
 alter table discord_channels add column if not exists last_code    int;    -- antwoord van Discord (bij bewerken via "http")
 alter table discord_channels add column if not exists last_error   text;
+alter table discord_channels add column if not exists period       date;   -- weekdoel: de week (maandag) van het bericht
 alter table discord_channels drop constraint if exists discord_channels_channel_check;
-alter table discord_channels add constraint discord_channels_channel_check check (channel in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns'));
+alter table discord_channels add constraint discord_channels_channel_check check (channel in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel'));
 
 -- afwezigheid: melden met periode + reden; wie personeel beheert keurt goed of af (afgekeurd telt niet als afwezig)
 create table if not exists absences (
@@ -460,6 +462,101 @@ begin
   return null;
 end $$;
 
+-- ---------- weekdoel ----------
+-- maandag van de week van p (de week loopt ma → zo, zoals op de site)
+create or replace function _week_start(p date) returns date
+language sql immutable as $$ select p - (extract(isodow from p)::int - 1); $$;
+
+-- het weekdoel-bericht: wie haalde het doel in de week van p_week, in volgorde van wie het eerst haalde.
+-- Enkel wie het haalde staat erin (geen tussenstanden), zodat het bericht alleen verandert als er iemand bij komt.
+create or replace function _weekdoel_text(p_week date, p_final boolean default false) returns text
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_goal int := (select week_goal from settings where id);
+  v_from timestamptz := p_week::timestamp at time zone 'Europe/Brussels';
+  v_to   timestamptz := (p_week + 7)::timestamp at time zone 'Europe/Brussels';
+  v text; r record; v_n int := 0; v_team int := (select count(*) from members where active);
+begin
+  v := '## 🎯 Weekdoel · week ' || to_char(p_week, 'IW') || case when p_final then ' · afgesloten' else '' end
+    || E'\nDoel: **' || v_goal || ' stuks** per persoon · ' || to_char(p_week, 'DD/MM') || ' t.e.m. ' || to_char(p_week + 6, 'DD/MM') || E'\n';
+  for r in
+    with per_entry as (
+      select e.member_id, e.ts, sum(coalesce((i ->> 'qty')::int, 0)) as q
+      from entries e cross join lateral jsonb_array_elements(e.items) i
+      where e.ts >= v_from and e.ts < v_to
+      group by e.id, e.member_id, e.ts
+    ), cum as (
+      select member_id, ts, sum(q) over (partition by member_id order by ts rows unbounded preceding) as tot from per_entry
+    ), hit as (
+      select member_id, min(ts) filter (where tot >= v_goal) as reached from cum group by member_id
+    )
+    select m.name, m.discord_id, h.reached from hit h join members m on m.id = h.member_id
+    where h.reached is not null and m.active order by h.reached
+  loop
+    v_n := v_n + 1;
+    v := v || E'\n' || case v_n when 1 then '🥇' when 2 then '🥈' when 3 then '🥉' else '✅' end || ' **' || r.name || '**'
+      || case when r.discord_id is not null then ' · <@' || r.discord_id || '>' else '' end
+      || E'\n-# gehaald op ' || _day_label((r.reached at time zone 'Europe/Brussels')::date)
+      || ' om ' || to_char(r.reached at time zone 'Europe/Brussels', 'HH24:MI');
+  end loop;
+  if v_n = 0 then
+    v := v || E'\n' || case when p_final then 'Niemand haalde het weekdoel deze week.' else 'Nog niemand heeft het weekdoel gehaald. Wie wordt de eerste? 🍕' end;
+  end if;
+  return v || E'\n\n-# ' || v_n || ' van de ' || v_team || ' collega''s haalde' || case when p_final then '' else 'n' end || ' het doel · '
+           || case when p_final then 'week afgesloten' else 'wordt bijgewerkt telkens iemand het weekdoel haalt' end;
+end $$;
+
+-- het weekdoel-bericht in #weekdoel plaatsen of bijwerken. Nieuwe week → het oude bericht afsluiten en een nieuw plaatsen.
+create or replace function _weekdoel_sync(p_force boolean default false) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  v_cid text; v_mid text; v_old text; v_period date; v_week date := _week_start(_today());
+  v_goal int := (select week_goal from settings where id);
+  v_text text; v_hash text; v_body jsonb; v_status int; v_content text;
+begin
+  select channel_id, message_id, content_hash, period into v_cid, v_mid, v_old, v_period from discord_channels where channel = 'weekdoel';
+  if v_cid is null or not exists (select 1 from discord_bot) then return; end if;
+  -- nieuwe week (of het doel staat af): het vorige bericht afsluiten
+  if v_mid is not null and (v_period is distinct from v_week or v_goal = 0) then
+    if v_period is not null and v_period <> v_week then
+      perform _discord_api('PATCH', '/channels/' || v_cid || '/messages/' || v_mid, jsonb_build_object(
+        'content', left(_weekdoel_text(v_period, true), 2000), 'allowed_mentions', jsonb_build_object('parse', '[]'::jsonb)));
+    end if;
+    if v_period is distinct from v_week then v_mid := null; v_old := null; end if;
+    update discord_channels set message_id = v_mid, content_hash = v_old, period = case when v_mid is null then null else period end
+      where channel = 'weekdoel';
+  end if;
+  if v_goal = 0 then return; end if;   -- geen weekdoel ingesteld
+  v_text := _weekdoel_text(v_week);
+  if char_length(v_text) > 2000 then v_text := left(v_text, 1995) || ' …'; end if;
+  v_hash := md5(v_text);
+  if not p_force and v_mid is not null and v_old = v_hash then return; end if;
+  v_body := jsonb_build_object('content', v_text, 'allowed_mentions', jsonb_build_object('parse', '[]'::jsonb));
+  if v_mid is not null then
+    select status, content into v_status, v_content from _discord_api('PATCH', '/channels/' || v_cid || '/messages/' || v_mid, v_body);
+    if v_status in (403, 404) then v_mid := null; end if;   -- bericht weg → nieuw plaatsen
+  end if;
+  if v_mid is null then
+    select status, content into v_status, v_content from _discord_api('POST', '/channels/' || v_cid || '/messages', v_body);
+    if v_status between 200 and 299 then v_mid := v_content::jsonb ->> 'id'; end if;
+  end if;
+  update discord_channels set
+    message_id = v_mid, period = case when v_mid is not null then v_week end,
+    content_hash = case when v_status between 200 and 299 then v_hash end,
+    last_code = v_status, last_request = null, last_ts = now(),
+    last_error = case when v_status between 200 and 299 then null else left(v_content, 300) end
+  where channel = 'weekdoel';
+exception when others then
+  null;   -- Discord mag een actie op de site nooit tegenhouden
+end $$;
+
+create or replace function _weekdoel_trigger() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _weekdoel_sync();
+  return null;
+end $$;
+
 create or replace function _log(p_type text, p_actor uuid, p_text text, p_data jsonb default '{}') returns void
 language sql security definer set search_path = public as $$
   insert into logs (type, actor_id, text, data) values (p_type, p_actor, p_text, coalesce(p_data, '{}'));
@@ -532,6 +629,11 @@ begin
   for r in select channel from discord_channels order by channel loop
     if r.channel = 'ledenlijst' then
       perform _ledenlijst_sync(true);
+      v_n := v_n + 1;
+      continue;
+    end if;
+    if r.channel = 'weekdoel' then
+      perform _weekdoel_sync(true);
       v_n := v_n + 1;
       continue;
     end if;
@@ -797,7 +899,7 @@ begin
 end $$;
 
 -- ---------- instellingen ----------
--- p_patch: { name, tagline, undoMinutes, gvlvPrice,
+-- p_patch: { name, tagline, undoMinutes, gvlvPrice, weekGoal,
 --            discord: { token: "…" (nieuw) | "" (behouden) | null (loskoppelen), channels: { kanaal: "kanaal-ID" | "" (loskoppelen) } } }
 create or replace function fn_save_settings(p_patch jsonb) returns void
 language plpgsql security definer set search_path = public, auth as $$
@@ -819,6 +921,11 @@ begin
     if v_g is null or v_g < 0 or v_g > 10000000 then raise exception 'ONGELDIGE_PRIJS'; end if;
     update settings set gvlv_price = v_g where id;
   end if;
+  if p_patch ? 'weekGoal' then
+    v_u := _int(p_patch ->> 'weekGoal');
+    if v_u is null or v_u not between 0 and 100000 then raise exception 'ONGELDIGE_INSTELLING'; end if;
+    update settings set week_goal = v_u where id;
+  end if;
   v_d := p_patch -> 'discord';
   if jsonb_typeof(v_d) = 'object' then
     if v_d ? 'token' then
@@ -836,7 +943,7 @@ begin
     end if;
     if jsonb_typeof(v_d -> 'channels') = 'object' then
       for v_k, v_v in select * from jsonb_each_text(v_d -> 'channels') loop
-        if v_k not in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns') then continue; end if;
+        if v_k not in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel') then continue; end if;
         v_v := trim(coalesce(v_v, ''));
         if v_v = '' then
           delete from discord_channels where channel = v_k;
@@ -878,6 +985,7 @@ begin
   perform _log('instelling', v_me.id, '**' || v_me.name || '** wijzigde de instellingen'
                || case when cardinality(v_changes) > 0 then ' · Discord: ' || array_to_string(v_changes, ', ') else '' end);
   if v_d is not null then perform _ledenlijst_sync(); end if;   -- nieuwe bot of nieuw kanaal → ledenlijst (opnieuw) plaatsen
+  perform _weekdoel_sync();   -- ander weekdoel of nieuw kanaal → weekdoel-bericht bijwerken
   if v_roles or v_d ? 'token' then perform _warn_roles_sync_all(true); end if;   -- rollen (opnieuw) geven aan wie warns heeft
 end $$;
 
@@ -1093,10 +1201,15 @@ create trigger members_ledenlijst after insert or update or delete on members fo
 drop trigger if exists absences_ledenlijst on absences;
 create trigger absences_ledenlijst after insert or update or delete on absences for each statement execute function _ledenlijst_trigger();
 
+-- weekdoel bijwerken bij nieuwe of verwijderde invoer (verandert het bericht niet, dan gebeurt er niets)
+drop trigger if exists entries_weekdoel on entries;
+create trigger entries_weekdoel after insert or delete on entries for each statement execute function _weekdoel_trigger();
+
 -- elk kwartier: wie vandaag (niet meer) afwezig is verandert ook zonder dat er iets gewijzigd wordt
 do $$ begin
   perform cron.schedule('falcone-ledenlijst', '*/15 * * * *', 'select public._ledenlijst_sync()');
   perform cron.schedule('falcone-warn-rollen', '5 * * * *', 'select public._warn_roles_sync_all()');   -- vervallen warns → rol eraf
+  perform cron.schedule('falcone-weekdoel', '*/15 * * * *', 'select public._weekdoel_sync()');   -- maandag: nieuwe week, nieuw bericht
 exception when others then raise notice 'pg_cron: ledenlijst niet ingepland (%)', sqlerrm;
 end $$;
 
@@ -1149,6 +1262,9 @@ revoke execute on function _discord_send(text, jsonb, text) from public, anon, a
 revoke execute on function _discord_api(text, text, jsonb) from public, anon, authenticated;
 revoke execute on function _ledenlijst_sync(boolean) from public, anon, authenticated;
 revoke execute on function _ledenlijst_trigger() from public, anon, authenticated;
+revoke execute on function _weekdoel_text(date, boolean) from public, anon, authenticated;
+revoke execute on function _weekdoel_sync(boolean) from public, anon, authenticated;
+revoke execute on function _weekdoel_trigger() from public, anon, authenticated;
 revoke execute on function _warn_roles_sync(uuid, boolean) from public, anon, authenticated;
 revoke execute on function _warn_roles_sync_all(boolean) from public, anon, authenticated;
 grant execute on function _is_member(), _can(text), _my_member() to authenticated;   -- nodig voor de leesregels
