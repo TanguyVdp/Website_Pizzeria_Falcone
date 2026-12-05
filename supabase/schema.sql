@@ -583,7 +583,16 @@ begin
   return null;
 end $$;
 
--- een weekbericht (#weekdoel, #overzicht) plaatsen of bijwerken, enkel als de tekst veranderde (tenzij p_force).
+-- het Discord-bericht zelf: de banner van het kanaal bovenaan (assets/img/<kanaal>-banner.png), de tekst eronder
+create or replace function _week_msg_body(p_channel text, p_text text) returns jsonb
+language sql immutable as $$
+  select jsonb_build_object('content', '', 'allowed_mentions', jsonb_build_object('parse', '[]'::jsonb), 'embeds', jsonb_build_array(
+    jsonb_build_object('color', 11740702, 'image', jsonb_build_object('url',
+      'https://tanguyvdp.github.io/Website_Pizzeria_Falcone/assets/img/' || p_channel || '-banner.png')),
+    jsonb_build_object('color', 11740702, 'description', p_text)));
+$$;
+
+-- een weekbericht (#weekdoel, #overzicht) plaatsen of bijwerken, enkel als het bericht veranderde (tenzij p_force).
 -- Nieuwe week → het bericht van vorige week afsluiten en een nieuw bericht plaatsen.
 create or replace function _week_msg_sync(p_channel text, p_force boolean default false) returns void
 language plpgsql security definer set search_path = public as $$
@@ -597,8 +606,8 @@ begin
     if v_period is not null then
       v_text := _week_msg_text(p_channel, v_period, true);
       if v_text is not null then
-        perform _discord_api('PATCH', '/channels/' || v_cid || '/messages/' || v_mid, jsonb_build_object(
-          'content', left(v_text, 2000), 'allowed_mentions', jsonb_build_object('parse', '[]'::jsonb)));
+        perform _discord_api('PATCH', '/channels/' || v_cid || '/messages/' || v_mid,
+          _week_msg_body(p_channel, left(v_text, 4000)));
       end if;
     end if;
     v_mid := null; v_old := null;
@@ -606,10 +615,10 @@ begin
   end if;
   v_text := _week_msg_text(p_channel, v_week);
   if v_text is null then return; end if;
-  if char_length(v_text) > 2000 then v_text := left(v_text, 1995) || ' …'; end if;
-  v_hash := md5(v_text);
+  if char_length(v_text) > 4000 then v_text := left(v_text, 3995) || ' …'; end if;
+  v_body := _week_msg_body(p_channel, v_text);
+  v_hash := md5(v_body::text);   -- over het hele bericht: zo krijgen de bestaande berichten ook de banner
   if not p_force and v_mid is not null and v_old = v_hash then return; end if;
-  v_body := jsonb_build_object('content', v_text, 'allowed_mentions', jsonb_build_object('parse', '[]'::jsonb));
   if v_mid is not null then
     select status, content into v_status, v_content from _discord_api('PATCH', '/channels/' || v_cid || '/messages/' || v_mid, v_body);
     if v_status in (403, 404) then v_mid := null; end if;   -- bericht weg → nieuw plaatsen
@@ -1482,6 +1491,7 @@ revoke execute on function _overzicht_text(date, boolean) from public, anon, aut
 revoke execute on function _overzicht_sync(boolean) from public, anon, authenticated;
 revoke execute on function _week_msg_text(text, date, boolean) from public, anon, authenticated;
 revoke execute on function _week_msg_sync(text, boolean) from public, anon, authenticated;
+revoke execute on function _week_msg_body(text, text) from public, anon, authenticated;
 revoke execute on function _weekdoel_trigger() from public, anon, authenticated;
 revoke execute on function _regels_body() from public, anon, authenticated;
 revoke execute on function _regels_sync(boolean) from public, anon, authenticated;
