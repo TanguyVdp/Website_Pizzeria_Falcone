@@ -17,8 +17,8 @@
 -- ============================================================
 
 create extension if not exists pg_net;   -- om berichten naar Discord te sturen (maakt schema "net")
--- "http" = berichten kunnen bewerken (de ledenlijst); pg_cron = elk kwartier de ledenlijst nakijken (nieuwe dag).
--- Lukt een van beide niet, dan werkt de rest gewoon; de site toont dan een fout bij #ledenlijst.
+-- "http" = berichten kunnen bewerken (de ledenlijst), pg_cron = elk kwartier de ledenlijst nakijken (nieuwe dag).
+-- Lukt een van beide niet, dan werkt de rest gewoon en de site toont dan een fout bij #ledenlijst.
 do $$ begin
   begin execute 'create extension if not exists http with schema extensions'; exception when others then raise notice 'http niet beschikbaar: %', sqlerrm; end;
   begin execute 'create extension if not exists pg_cron with schema pg_catalog'; exception when others then raise notice 'pg_cron niet beschikbaar: %', sqlerrm; end;
@@ -126,7 +126,7 @@ alter table discord_channels add column if not exists period       date;   -- we
 alter table discord_channels drop constraint if exists discord_channels_channel_check;
 alter table discord_channels add constraint discord_channels_channel_check check (channel in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels'));
 
--- afwezigheid: melden met periode + reden; wie personeel beheert keurt goed of af (afgekeurd telt niet als afwezig)
+-- afwezigheid: melden met periode + reden, wie personeel beheert keurt goed of af (afgekeurd telt niet als afwezig)
 create table if not exists absences (
   id          uuid primary key default gen_random_uuid(),
   member_id   uuid not null references members(id) on delete cascade,
@@ -142,7 +142,7 @@ create table if not exists absences (
 );
 create index if not exists absences_member_idx on absences (member_id, date_from);
 
--- warns: enkel wie personeel beheert geeft ze; je ziet je eigen warns, de leiding ziet alles (zie beveiliging)
+-- warns: enkel wie personeel beheert geeft ze, je ziet je eigen warns, de leiding ziet alles (zie beveiliging)
 create table if not exists warns (
   id         uuid primary key default gen_random_uuid(),
   member_id  uuid not null references members(id) on delete cascade,
@@ -195,7 +195,7 @@ language sql immutable as $$
     else array[]::text[] end;
 $$;
 
--- ingelogd lid ophalen; faalt met NIET_INGELOGD of GEEN_RECHT
+-- ingelogd lid ophalen, faalt met NIET_INGELOGD of GEEN_RECHT
 create or replace function _need(p_perm text default null) returns members
 language plpgsql stable security definer set search_path = public, auth as $$
 declare v members;
@@ -316,7 +316,7 @@ begin
 exception when others then return null;
 end $$;
 
--- één bericht (embed) via de bot naar een kanaal sturen; geeft het verzoek-ID terug of null
+-- één bericht (embed) via de bot naar een kanaal sturen, geeft het verzoek-ID terug of null
 -- p_ping = Discord-ID van wie een melding moet krijgen (enkel die persoon, nooit @everyone)
 drop function if exists _discord_send(text, jsonb);
 create or replace function _discord_send(p_channel text, p_embed jsonb, p_ping text default null) returns bigint
@@ -393,7 +393,7 @@ exception when others then
   null;   -- Discord mag een actie op de site nooit tegenhouden
 end $$;
 
--- iedereen nakijken (uurlijks: warns die vervielen; na het wijzigen van de rollen: p_force)
+-- iedereen nakijken (uurlijks: warns die vervielen, na het wijzigen van de rollen: p_force)
 create or replace function _warn_roles_sync_all(p_force boolean default false) returns void
 language plpgsql security definer set search_path = public as $$
 declare r record;
@@ -583,7 +583,7 @@ begin
   return null;
 end $$;
 
--- een weekbericht (#weekdoel, #overzicht) plaatsen of bijwerken; enkel als de tekst veranderde (tenzij p_force).
+-- een weekbericht (#weekdoel, #overzicht) plaatsen of bijwerken, enkel als de tekst veranderde (tenzij p_force).
 -- Nieuwe week → het bericht van vorige week afsluiten en een nieuw bericht plaatsen.
 create or replace function _week_msg_sync(p_channel text, p_force boolean default false) returns void
 language plpgsql security definer set search_path = public as $$
@@ -643,8 +643,8 @@ end $$;
 -- ---------- huisregels ----------
 -- ⚠️ zelfde standaardtekst als App.HOUSE_RULES.DEFAULT in assets/js/config.js (geldt zolang de eigenaar niets anders opslaat)
 create or replace function _rules_default() returns text
-language sql immutable as $f$ select $r$## 1. Gedrag
-- Je gedraagt je professioneel en vriendelijk tegen klanten en collega's, ook als een klant lastig doet.
+language sql immutable as $$ select '## 1. Gedrag
+- Je gedraagt je professioneel en vriendelijk tegen klanten en collega''s, ook als een klant lastig doet.
 - Geen schelden, discriminatie of ruzie in de zaak. Problemen bespreek je met de leiding, niet met de klant erbij.
 - Geen wapens trekken in of rond de zaak.
 - In dienst help je klanten: niet AFK achter de toonbank.
@@ -660,13 +660,13 @@ language sql immutable as $f$ select $r$## 1. Gedrag
 
 ## 4. Voorraad & vending
 - Uit de vending of de voorraad neem je niets mee, behalve je gratis eten en drinken.
-- Telefoons, radio's of andere spullen meenemen is diefstal: **meteen ontslag**.
+- Telefoons, radio''s of andere spullen meenemen is diefstal: **meteen ontslag**.
 
 ## 5. Productie & portaal
 - Alles wat je maakt, voer je meteen en eerlijk in op het portaal.
 - Valse of opgeblazen invoer betekent ontslag, en je openstaande uitbetaling vervalt.
 - Volg de prioriteiten: **Urgent** eerst, **Niet maken** maak je niet.
-- Het weekdoel is **400 stuks**. Een keer niet halen is geen probleem; structureel niet halen betekent een gesprek.
+- Het weekdoel is **400 stuks**. Een keer niet halen is geen probleem, structureel niet halen betekent een gesprek.
 
 ## 6. Geld & kassa
 - Alles loopt via de kassa. Je rekent de prijzen van de menukaart en geeft geen eigen kortingen zonder toestemming van de leiding.
@@ -679,9 +679,9 @@ language sql immutable as $f$ select $r$## 1. Gedrag
 - Wie een regel overtreedt, krijgt een warn. Die vervalt na **14 dagen**.
 - 1 warn = rol **Warn 1**, 2 warns = **Warn 2**, de **3de warn = ontslag**.
 - Stelen, fraude met invoer of geweld tegen klanten betekent **meteen ontslag**, zonder warns.
-- Niet akkoord met een warn? Stuur een DM naar de eigenaar, niet in de publieke kanalen.$r$::text; $f$;
+- Niet akkoord met een warn? Stuur een DM naar de eigenaar, niet in de publieke kanalen.'::text; $$;
 
--- de huisregels als Discord-bericht: één embed met de banner + één embed per blok ('## titel', '- regel', **vet**)
+-- de huisregels als Discord-bericht: één embed met de banner + één embed per blok (## titel, - regel, **vet**)
 create or replace function _regels_body() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare
@@ -1203,7 +1203,7 @@ begin
 end $$;
 
 -- ---------- afwezigheid ----------
--- voor jezelf, of (met recht "personeel") voor iemand anders; wat de leiding meldt is meteen goedgekeurd
+-- voor jezelf, of (met recht "personeel") voor iemand anders, wat de leiding meldt is meteen goedgekeurd
 create or replace function fn_add_absence(p_member uuid, p_from date, p_to date, p_reason text, p_note text default '') returns absences
 language plpgsql security definer set search_path = public, auth as $$
 declare
@@ -1270,7 +1270,7 @@ begin
 end $$;
 
 -- ---------- warns ----------
--- enkel met recht "personeel"; niet jezelf, niet de eigenaar, en leiding (manager) enkel door de (mede-)eigenaar.
+-- enkel met recht "personeel", niet jezelf, niet de eigenaar, en leiding (manager) enkel door de (mede-)eigenaar.
 -- Een warn vervalt na 14 dagen. De 3de actieve warn = ontslagen (op inactief). Daarna de Discord-rollen bijwerken.
 drop function if exists fn_add_warn(uuid, text, text, int);
 create or replace function fn_add_warn(p_member uuid, p_reason text) returns json
