@@ -9,7 +9,7 @@
   const U = App.U;
   const KEY = App.CONFIG.STORAGE_KEY;
   const SKEY = KEY + '-sessie';
-  const VERSION = 9;
+  const VERSION = 10;
   const DAY = 864e5;
   const listeners = new Set();
   let db = null;
@@ -72,7 +72,7 @@
     const qtys = [5, 10, 10, 15, 20, 20, 25, 30, 40];
     const activity = { m1: .15, m2: .2, m3: .35, m4: .4, m5: .45, m6: .4, m7: .5, m8: .45, m9: .8, m10: .75, m11: .7, m12: .6, m13: .55, m14: .5 };
 
-    for (let d = 17; d >= 0; d--) {
+    for (let d = 41; d >= 0; d--) {   // zes weken geschiedenis: de preview oogt als een portaal dat al in gebruik is
       for (const m of members) {
         if (m.joinedAt > at(d, 23)) continue;
         if (!m.active && d < 6) continue;
