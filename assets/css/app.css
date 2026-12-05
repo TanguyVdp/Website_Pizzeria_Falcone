@@ -745,3 +745,19 @@ select.input { padding-right: 32px; appearance: none; background-image: url("dat
 .warn-status.is-limit .ws-ic { background: var(--red); color: #fff; }
 a.badge { text-decoration: none; }
 @media (max-width: 640px) { .warn-ladder { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- huisregels ---------- */
+.rules-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.rule-card { padding: 18px 20px 16px; }
+.rule-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.rule-head h3 { font-family: var(--f-serif); font-size: 20px; font-weight: 700; flex: 1; min-width: 0; }
+.rule-nr { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none; font-weight: 800; font-size: 13px; color: #fff; background: linear-gradient(160deg, #C8372D, #8E1C16); }
+.rule-ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: #FBE9E5; color: var(--red); flex: none; }
+.rule-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.rule-list li { position: relative; padding-left: 20px; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+.rule-list li::before { content: ''; position: absolute; left: 3px; top: .6em; width: 7px; height: 7px; border-radius: 50%; background: var(--red); opacity: .75; }
+.rule-list li b, .rule-note b { color: var(--ink); }
+.rule-note { margin: 10px 0 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.rules-foot { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); padding: 0 4px; }
+textarea.rules-edit { min-height: 420px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+@media (max-width: 900px) { .rules-grid { grid-template-columns: 1fr; } }

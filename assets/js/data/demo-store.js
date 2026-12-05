@@ -455,6 +455,13 @@
       if (patch.tagline !== undefined) st.tagline = String(patch.tagline).trim().slice(0, 80);
       if (patch.undoMinutes !== undefined) { const u = int(patch.undoMinutes, 0, 1440); if (u == null) fail('ONGELDIGE_INSTELLING'); st.undoMinutes = u; }
       if (patch.gvlvPrice !== undefined) { const g = money(patch.gvlvPrice); if (g == null) fail('ONGELDIGE_PRIJS'); st.gvlvPrice = g; }
+      let rulesOnly = false;
+      if (patch.rules !== undefined) {
+        const r = String(patch.rules || '').replace(/\r/g, '').trim();
+        if (r.length > App.HOUSE_RULES.MAX) fail('ONGELDIGE_INSTELLING');
+        st.rules = r && r !== App.HOUSE_RULES.DEFAULT.trim() ? r : null; st.rulesTs = Date.now(); st.rulesBy = m.id;
+        rulesOnly = Object.keys(patch).length === 1;
+      }
       if (patch.weekGoal !== undefined) { const w = int(patch.weekGoal, 0, 100000); if (w == null) fail('ONGELDIGE_INSTELLING'); st.weekGoal = w; }
       // discord: { token: '…' | '' (behouden) | null (loskoppelen), channels: { kanaal: id | '' } } — zelfde regels als fn_save_settings
       const changes = [], dc = st.discord, pd = patch.discord || {};
@@ -484,7 +491,7 @@
         if (dc.roles[k] !== id) { dc.roles[k] = id; delete dc.roleStatus[k]; changes.push(id ? `rol ${k} gekoppeld` : `rol ${k} losgekoppeld`); }
       }
       if (pd.guildId !== undefined || pd.roles) syncRoles();
-      log('instelling', `**${m.name}** wijzigde de instellingen` + (changes.length ? ` · Discord: ${changes.join(', ')}` : ''));
+      log('instelling', rulesOnly ? `**${m.name}** paste de huisregels aan` : `**${m.name}** wijzigde de instellingen` + (changes.length ? ` · Discord: ${changes.join(', ')}` : ''));
       if (dc.bot && dc.channels['beheer-logs']) dc.status['beheer-logs'] = { code: 200, error: null, ts: Date.now() };
       emit();
     },

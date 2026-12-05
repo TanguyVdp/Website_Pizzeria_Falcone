@@ -26,7 +26,8 @@
       { id: 'afwezigheid', label: 'Afwezigheid', icon: 'calendar',
         count: () => { const i = L.absInfo(); return store.can('personeel') ? (i.pending.length ? String(i.pending.length) : '') : ''; } },
       { id: 'warns', label: 'Warns', icon: 'alert',
-        count: () => { const me = store.me(); const n = L.activeWarns(store.can('personeel') ? undefined : me && me.id).length; return n ? String(n) : ''; } }
+        count: () => { const me = store.me(); const n = L.activeWarns(store.can('personeel') ? undefined : me && me.id).length; return n ? String(n) : ''; } },
+      { id: 'regels', label: 'Huisregels', icon: 'shield' }
     ] },
     { group: 'Beheer', items: [
       { id: 'beheer/prioriteiten', label: 'Prioriteiten & voorraad', icon: 'flag', perm: 'beheer', tab: 'Beheer' },

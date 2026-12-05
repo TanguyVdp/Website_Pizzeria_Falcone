@@ -58,6 +58,8 @@ m7/m8 shopmedewerker, m9–m14 kok). Geen leeftijden in de demodata: de repo is 
   bij komt die het doel haalde (trigger op entries + pg_cron elk kwartier); nieuwe week → oud bericht "afgesloten", nieuw bericht.
   `#overzicht` = idem met hoeveel er die week gemaakt is (`_overzicht_text`, pg_cron elke minuut, enkel PATCH als de tekst veranderde).
   Beide via `_week_msg_sync(kanaal)` / `_week_msg_text`. Kanaal-ID ook instelbaar vanop de pagina zelf: `C.dcChannel(kanaal)` + `C.mountDcChannel(el)`.
+- Huisregels: pagina `views/regels.js` (groep Team). Tekst = `settings.rules` (SQL `rules`, `rules_ts`, `rules_by`), leeg = `App.HOUSE_RULES.DEFAULT`.
+  Opmaak: `## 1. Titel` = blok, `- ` = regel, `**vet**`. Enkel recht `instellingen` bewerkt (via `saveSettings({ rules })`).
 - `settings` { name, tagline, undoMinutes, gvlvPrice, weekGoal (stuks/persoon/week, 0 = geen; SQL `week_goal`), announcement,
   discord: { bot: bool, botId, channels: { kanaal: kanaal-ID | '' }, status: { kanaal: { code, error, ts } },
   guildId, roles: { 'warn-1': rol-ID | '' }, roleStatus: { rol: { code, error, ts } } } }

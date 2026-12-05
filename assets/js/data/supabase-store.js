@@ -19,7 +19,7 @@
   const listeners = new Set();
   const t = v => (v ? Date.parse(v) : null);
   const num = v => (v == null ? 0 : Number(v));
-  let hasWeekGoal = true;
+  let hasWeekGoal = true, hasRules = true;
 
   // status: 'anon' (niet ingelogd) | 'setup' (nog niemand in de lijst) | 'unlinked' | 'inactive' | 'member'
   const auth = { status: 'anon', discordId: null, memberId: null, discordName: null };
@@ -97,10 +97,12 @@
       Object.entries(ds.roleStatus || {}).forEach(([k, v]) => { roleStatus[k] = { code: v.code, error: v.error || null, ts: t(v.ts) }; });
       const s = data || {};
       hasWeekGoal = !data || 'week_goal' in data;   // ontbreekt = schema.sql nog niet opnieuw gedraaid
+      hasRules = !data || 'rules' in data;
       db.settings = {
         name: s.name || 'Pizzeria Falcone', tagline: s.tagline || '',
         undoMinutes: s.undo_minutes == null ? 15 : s.undo_minutes, gvlvPrice: num(s.gvlv_price),
         weekGoal: s.week_goal == null ? App.RULES.WEEK_GOAL : s.week_goal,
+        rules: s.rules || null, rulesTs: t(s.rules_ts), rulesBy: s.rules_by || null,
         announcement: s.announcement_text ? { text: s.announcement_text, ts: t(s.announcement_ts), byId: s.announcement_by } : null,
         // enkel óf de bot gekoppeld is — het token zelf komt nooit naar de browser
         discord: {
@@ -285,7 +287,7 @@
       // een oudere database slaat onbekende instellingen (bv. een nieuw kanaal) stil over → zeg dat dan duidelijk
       const st = db.settings, pd = patch.discord || {};
       const missed = Object.entries(pd.channels || {}).some(([k, v]) => String(v || '').trim() && st.discord.channels[k] !== String(v).trim())
-        || (patch.weekGoal !== undefined && !hasWeekGoal);
+        || (patch.weekGoal !== undefined && !hasWeekGoal) || (patch.rules !== undefined && !hasRules);
       if (missed) throw new Error('DB_VEROUDERD');
       if (patch.discord) recheckDiscord();
     },

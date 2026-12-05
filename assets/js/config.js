@@ -94,6 +94,46 @@ App.DISCORD_CHANNELS = [
   { id: 'overzicht',      group: 'Team', hint: 'Eén bericht per week met hoeveel er al gemaakt is (totaal, per product, top 3, per dag), elke minuut bijgewerkt' }
 ];
 
+// Huisregels: standaardtekst zolang de eigenaar niets anders opslaat (pagina Huisregels, instelling `rules`).
+// Opmaak: '## titel' = nieuw blok, '- ' = regel, **vet**, gewone tekst = uitleg.
+App.HOUSE_RULES = { MAX: 8000, DEFAULT: `## 1. Gedrag
+- Je gedraagt je professioneel en vriendelijk tegen klanten en collega's, ook als een klant lastig doet.
+- Geen schelden, discriminatie of ruzie in de zaak. Problemen bespreek je met de leiding, niet met de klant erbij.
+- Geen wapens trekken in of rond de zaak.
+- In dienst help je klanten: niet AFK achter de toonbank.
+
+## 2. Outfit
+- In de zaak draag je altijd de outfit van Pizzeria Falcone. **De outfitcode volgt nog.**
+- In outfit vertegenwoordig je de zaak: niets illegaals in je werkkledij.
+
+## 3. Eten & drinken
+- Per dag mag je **5 eten en 5 drinken gratis** nemen, voor jezelf.
+- Niet voor vrienden of familie, en niet doorverkopen.
+- Wil je meer, dan betaal je de normale prijs.
+
+## 4. Voorraad & vending
+- Uit de vending of de voorraad neem je niets mee, behalve je gratis eten en drinken.
+- Telefoons, radio's of andere spullen meenemen is diefstal: **meteen ontslag**.
+
+## 5. Productie & portaal
+- Alles wat je maakt, voer je meteen en eerlijk in op het portaal.
+- Valse of opgeblazen invoer betekent ontslag, en je openstaande uitbetaling vervalt.
+- Volg de prioriteiten: **Urgent** eerst, **Niet maken** maak je niet.
+- Het weekdoel is **400 stuks**. Een keer niet halen is geen probleem; structureel niet halen betekent een gesprek.
+
+## 6. Geld & kassa
+- Alles loopt via de kassa. Je rekent de prijzen van de menukaart en geeft geen eigen kortingen zonder toestemming van de leiding.
+
+## 7. Afwezigheid
+- Ben je er niet, dan meld je dat op voorhand via het portaal (Afwezigheid).
+- Meer dan 7 dagen inactief zonder melding betekent een warn.
+
+## 8. Warns
+- Wie een regel overtreedt, krijgt een warn. Die vervalt na **14 dagen**.
+- 1 warn = rol **Warn 1**, 2 warns = **Warn 2**, de **3de warn = ontslag**.
+- Stelen, fraude met invoer of geweld tegen klanten betekent **meteen ontslag**, zonder warns.
+- Niet akkoord met een warn? Stuur een DM naar de eigenaar, niet in de publieke kanalen.` };
+
 // Afwezigheid (zoals bij Varrios): melden met periode + reden; wie personeel beheert keurt goed of af.
 // Afgekeurde meldingen tellen niet als afwezig. ⚠️ redenen ook in schema.sql (absences.reason)
 App.ABSENCE = {

@@ -101,6 +101,9 @@ create table if not exists settings (
 );
 alter table settings add column if not exists discord_guild_id text check (discord_guild_id ~ '^\d{17,20}$');   -- server-ID (warn-rollen)
 alter table settings add column if not exists week_goal int not null default 400 check (week_goal between 0 and 100000);   -- stuks per persoon per week, 0 = geen
+alter table settings add column if not exists rules    text check (char_length(rules) <= 8000);   -- huisregels (leeg = standaardtekst van de site)
+alter table settings add column if not exists rules_ts timestamptz;
+alter table settings add column if not exists rules_by uuid references members(id) on delete set null;
 insert into settings (id) values (true) on conflict do nothing;
 
 -- Discord-bot: het token is geheim, enkel de database zelf leest het (geen leesrechten voor de site)
@@ -980,7 +983,7 @@ begin
 end $$;
 
 -- ---------- instellingen ----------
--- p_patch: { name, tagline, undoMinutes, gvlvPrice, weekGoal,
+-- p_patch: { name, tagline, undoMinutes, gvlvPrice, weekGoal, rules,
 --            discord: { token: "…" (nieuw) | "" (behouden) | null (loskoppelen), channels: { kanaal: "kanaal-ID" | "" (loskoppelen) } } }
 create or replace function fn_save_settings(p_patch jsonb) returns void
 language plpgsql security definer set search_path = public, auth as $$
@@ -1006,6 +1009,11 @@ begin
     v_u := _int(p_patch ->> 'weekGoal');
     if v_u is null or v_u not between 0 and 100000 then raise exception 'ONGELDIGE_INSTELLING'; end if;
     update settings set week_goal = v_u where id;
+  end if;
+  if p_patch ? 'rules' then
+    v_n := nullif(trim(replace(coalesce(p_patch ->> 'rules', ''), E'\r', '')), '');
+    if char_length(v_n) > 8000 then raise exception 'ONGELDIGE_INSTELLING'; end if;
+    update settings set rules = v_n, rules_ts = now(), rules_by = v_me.id where id;
   end if;
   v_d := p_patch -> 'discord';
   if jsonb_typeof(v_d) = 'object' then
@@ -1063,8 +1071,10 @@ begin
       end loop;
     end if;
   end if;
-  perform _log('instelling', v_me.id, '**' || v_me.name || '** wijzigde de instellingen'
-               || case when cardinality(v_changes) > 0 then ' · Discord: ' || array_to_string(v_changes, ', ') else '' end);
+  perform _log('instelling', v_me.id, case when p_patch ? 'rules' and (select count(*) from jsonb_object_keys(p_patch)) = 1
+                                          then '**' || v_me.name || '** paste de huisregels aan'
+                                          else '**' || v_me.name || '** wijzigde de instellingen'
+                                               || case when cardinality(v_changes) > 0 then ' · Discord: ' || array_to_string(v_changes, ', ') else '' end end);
   if v_d is not null then perform _ledenlijst_sync(); end if;   -- nieuwe bot of nieuw kanaal → ledenlijst (opnieuw) plaatsen
   perform _weekdoel_sync();   -- ander weekdoel of nieuw kanaal → weekdoel-bericht bijwerken
   if v_d is not null then perform _overzicht_sync(); end if;   -- nieuw kanaal → weekoverzicht meteen plaatsen
