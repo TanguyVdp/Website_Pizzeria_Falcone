@@ -22,7 +22,7 @@
   // status: 'anon' (niet ingelogd) | 'setup' (nog niemand in de lijst) | 'unlinked' | 'inactive' | 'member'
   const auth = { status: 'anon', discordId: null, memberId: null, discordName: null };
   const empty = () => ({
-    members: [], products: [], entries: [], payouts: [], logs: [], absences: [],
+    members: [], products: [], entries: [], payouts: [], logs: [], absences: [], warns: [],
     settings: { name: 'Pizzeria Falcone', tagline: '', undoMinutes: 15, gvlvPrice: 200, announcement: null, discord: { bot: false, botId: '', channels: Object.fromEntries(CHANNELS.map(c => [c, ''])), status: {} } }
   });
   let db = empty();
@@ -70,6 +70,7 @@
     id: a.id, memberId: a.member_id, from: a.date_from, to: a.date_to, reason: a.reason, note: a.note || '',
     status: a.status, reply: a.reply || '', reviewedBy: a.reviewed_by, ts: t(a.created_at)
   });
+  const mapWarn = w => ({ id: w.id, memberId: w.member_id, level: w.level, reason: w.reason, byId: w.by_id, ts: t(w.created_at), expires: w.expires_on || null });
   const mapLog = l => ({ id: l.id, ts: t(l.ts), type: l.type, actorId: l.actor_id, text: l.text, data: l.data || {} });
 
   const LOADERS = {
@@ -80,6 +81,8 @@
     logs: async () => { db.logs = (await all('logs', 'ts', false, 1500)).map(mapLog); },
     // tolerant: zolang de nieuwe schema.sql niet gelopen heeft, bestaat de tabel nog niet → gewoon leeg
     absences: async () => { try { db.absences = (await all('absences', 'date_from')).map(mapAbsence); } catch (e) { db.absences = []; } },
+    // enkel je eigen warns, of alles met recht "personeel" (dat regelt de database zelf)
+    warns: async () => { try { db.warns = (await all('warns', 'created_at')).map(mapWarn); } catch (e) { db.warns = []; } },
     settings: async () => {
       const { data, error } = await sb.from('settings').select('*').eq('id', true).maybeSingle();
       if (error) throw new Error(errCode(error));
@@ -117,7 +120,9 @@
     fn_discord_test: ['settings'],
     fn_add_absence: ['absences', 'logs'],
     fn_review_absence: ['absences', 'logs'],
-    fn_delete_absence: ['absences', 'logs']
+    fn_delete_absence: ['absences', 'logs'],
+    fn_add_warn: ['warns', 'logs'],
+    fn_delete_warn: ['warns', 'logs']
   };
 
   // Discord antwoordt pas na een paar seconden: daarna de status opnieuw ophalen
@@ -151,7 +156,7 @@
 
   /* ---------- live: wijzigingen van collega's ---------- */
   let channel = null, dirty = new Set(), timer = null;
-  const TABLE_LOADER = { members: 'members', products: 'products', entries: 'entries', payouts: 'payouts', logs: 'logs', settings: 'settings', absences: 'absences' };
+  const TABLE_LOADER = { members: 'members', products: 'products', entries: 'entries', payouts: 'payouts', logs: 'logs', settings: 'settings', absences: 'absences', warns: 'warns' };
   function startRealtime() {
     if (channel) return;
     channel = sb.channel('falcone-live');
@@ -276,6 +281,12 @@
     }).then(r => (r ? mapAbsence(r) : null)),
     reviewAbsence: (id, { status, reply } = {}) => act('fn_review_absence', { p_id: id, p_status: status || null, p_reply: reply === undefined ? null : reply }),
     deleteAbsence: id => act('fn_delete_absence', { p_id: id }),
+
+    /* --- warns --- */
+    addWarn: ({ memberId, level, reason, days }) => act('fn_add_warn', {
+      p_member: memberId || null, p_level: level || null, p_reason: reason || '', p_days: days === undefined || days === '' ? null : Number(days)
+    }).then(r => (r ? mapWarn(r) : null)),
+    deleteWarn: id => act('fn_delete_warn', { p_id: id }),
 
     async testDiscord() {
       const n = await act('fn_discord_test');

@@ -24,7 +24,7 @@ m7/m8 shopmedewerker, m9–m14 kok). Geen leeftijden in de demodata: de repo is 
 - `App.store` — de enige plek die schrijft. Beide stores hebben **exact dezelfde methodes**: init (async in supabase),
   subscribe, me, can, member, product, login, loginDiscord, logout, logProduction, deleteEntry, setPriority, setStock,
   setAnnouncement, saveProduct, setProductActive, deleteProduct, payout, payoutAll, saveMember, setMemberActive,
-  saveSettings, testDiscord, addAbsence, reviewAbsence, deleteAbsence, exportJson (+ demo: resetDemo; supabase: auth, setupOwner, recheck).
+  saveSettings, testDiscord, addAbsence, reviewAbsence, deleteAbsence, addWarn, deleteWarn, exportJson (+ demo: resetDemo; supabase: auth, setupOwner, recheck).
 - Supabase: elke actie = één `fn_*` database-functie die zelf rechten controleert en de logregel schrijft. Foutcodes
   (`raise exception 'GEEN_RECHT'`) = de sleutels van `App.ERR`. Lezen via RLS (enkel actieve leden), live via Realtime.
 - `ui/components.js` (`App.C`) — badges, kpi, modal, confirm, toast, grafiek. `App.run(fn, okMsg)` = store-actie met toast.
@@ -43,7 +43,11 @@ m7/m8 shopmedewerker, m9–m14 kok). Geen leeftijden in de demodata: de repo is 
 - `absences` { id, memberId, from, to ('YYYY-MM-DD'), reason, note, status (aangevraagd|goedgekeurd|afgekeurd), reply, reviewedBy, ts }
   — SQL `date_from`/`date_to`. Afgekeurd telt niet als afwezig. Melden: iedereen voor zichzelf; recht `personeel` = voor anderen
   + goed/afkeuren (wat zij melden is meteen goedgekeurd). Pagina's: `views/afwezigheid.js`, `views/ledenlijst.js` (groep "Team").
-- Discord-kanalen (`App.DISCORD_CHANNELS` ↔ check op `discord_channels`): productie-logs, uitbetalingen, beheer-logs, afwezigheid
+- `warns` { id, memberId, level (verwittiging|warn|laatste), reason, byId, ts, expires ('YYYY-MM-DD' laatste geldige dag | null = blijvend) }
+  — SQL `created_at`/`expires_on`. Enkel recht `personeel` geeft/trekt in; niet jezelf, niet de eigenaar, leiding enkel door (mede-)eigenaar
+  (`L.canWarn` ↔ `fn_add_warn`). RLS: je eigen warns of alles met `personeel`; logs van type `warn` enkel voor `personeel`.
+  Bij `App.WARNS.LIMIT` (3) actieve warns: "tijd voor een gesprek". Pagina `views/warns.js` (groep "Team"); warn-knop ook bij Personeel.
+- Discord-kanalen (`App.DISCORD_CHANNELS` ↔ check op `discord_channels`): productie-logs, uitbetalingen, prioriteiten, beheer-logs, warns, afwezigheid
   (logs via pg_net, async) en ledenlijst = één bericht dat `_ledenlijst_sync()` bewerkt via de extensie `http` (synchroon PATCH,
   pg_net kan geen PATCH). Triggers op members/absences + pg_cron elk kwartier (nieuwe dag). Rollen: `emoji`/`plural` in App.ROLES ↔ `_role_emoji`/`_role_plural`.
 - `settings` { name, tagline, undoMinutes, gvlvPrice, announcement,

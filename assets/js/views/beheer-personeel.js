@@ -39,15 +39,17 @@
         const w = L.sum(L.entries({ memberId: m.id, ...wk }));
         const open = L.open(m.id);
         const owner = m.role === 'eigenaar';
+        const nw = L.activeWarns(m.id).length;
         return `<tr class="${m.active ? '' : 'dim'}">
           <td>${C.person(m, `Sinds ${U.date(m.joinedAt)}${m.note ? ' · ' + U.esc(m.note) : ''}`)}</td>
           <td>${m.discordId
             ? `<div class="flex" style="gap:6px"><span class="mono">${U.esc(m.discordId)}</span><button class="btn btn-sm btn-icon btn-ghost" data-copy="${U.esc(m.discordId)}" title="Kopiëren">${I('copy', 13)}</button></div>`
             : `<button class="btn btn-sm" data-edit="${m.id}" title="Discord-ID invullen">${I('alert', 13)}ID invullen</button>`}</td>
-          <td>${C.roleBadge(m.role)}</td>
+          <td>${C.roleBadge(m.role)}${nw ? ` <a href="#/warns" class="badge t-${nw >= App.WARNS.LIMIT ? 'red' : 'gold'} sm" title="Actieve warns">${I('alert', 12)}${nw}</a>` : ''}</td>
           <td class="r num">${U.num(w.qty)}</td>
           <td class="r money">${open.amount ? U.eur(open.amount) : '<span class="muted">—</span>'}</td>
           <td><div class="cell-actions">
+            ${L.canWarn(m) ? `<button class="btn btn-sm btn-icon btn-ghost" data-warn="${m.id}" title="Warn geven">${I('alert', 14)}</button>` : ''}
             ${(!owner || store.can('instellingen')) ? `<button class="btn btn-sm btn-icon" data-edit="${m.id}" title="Bewerken">${I('pencil', 14)}</button>` : ''}
             ${owner ? '' : m.active
               ? `<button class="btn btn-sm btn-icon btn-danger" data-off="${m.id}" title="Op inactief zetten">${I('power', 14)}</button>`
@@ -97,6 +99,8 @@
     mount(el) {
       el.addEventListener('click', async e => {
         if (e.target.closest('[data-add]')) return memberModal();
+        const wb = e.target.closest('[data-warn]');
+        if (wb) return App.warnModal(store.me(), wb.dataset.warn);
         const ed = e.target.closest('[data-edit]');
         if (ed) return memberModal(L.member(ed.dataset.edit));
         const cp = e.target.closest('[data-copy]');

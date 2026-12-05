@@ -5,7 +5,7 @@
   const PERMS = [
     ['Productie invoeren & eigen cijfers', () => true],
     ['Prioriteiten, voorraad, prijzen, uitbetalingen, logboek', r => r.perms.includes('beheer')],
-    ['Personeel toevoegen & rollen wijzigen', r => r.perms.includes('personeel')],
+    ['Personeel, rollen, warns & afwezigheid keuren', r => r.perms.includes('personeel')],
     ['Instellingen & Discord', r => r.perms.includes('instellingen')]
   ];
 

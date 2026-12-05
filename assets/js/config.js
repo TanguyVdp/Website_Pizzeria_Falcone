@@ -70,19 +70,23 @@ App.LOG_TYPES = {
   productie:   { label: 'Productie',      icon: 'pizza',  tone: 'green', channel: 'productie-logs' },
   verwijderd:  { label: 'Verwijderd',     icon: 'trash',  tone: 'red',   channel: 'productie-logs' },
   uitbetaling: { label: 'Uitbetaling',    icon: 'euro',   tone: 'gold',  channel: 'uitbetalingen' },
-  prioriteit:  { label: 'Prioriteit',     icon: 'flag',   tone: 'red',   channel: 'beheer-logs' },
+  prioriteit:  { label: 'Prioriteit',     icon: 'flag',   tone: 'red',   channel: 'prioriteiten' },
   voorraad:    { label: 'Voorraad',       icon: 'box',    tone: 'muted', channel: 'beheer-logs' },
   product:     { label: 'Product & prijs', icon: 'tag',   tone: 'gold',  channel: 'beheer-logs' },
   personeel:   { label: 'Personeel',      icon: 'users',  tone: 'muted', channel: 'beheer-logs' },
   instelling:  { label: 'Instellingen',   icon: 'gear',   tone: 'muted', channel: 'beheer-logs' },
-  afwezigheid: { label: 'Afwezigheid',    icon: 'calendar', tone: 'blurple', channel: 'afwezigheid' }
+  afwezigheid: { label: 'Afwezigheid',    icon: 'calendar', tone: 'blurple', channel: 'afwezigheid' },
+  warn:        { label: 'Warn',           icon: 'alert',  tone: 'red',   channel: 'warns' }
 };
 
 // Discord-kanalen die de eigenaar koppelt bij Instellingen (kanaal-ID). ⚠️ zelfde lijst in schema.sql (discord_channels)
+// fallback: niet gekoppeld → die logs komen in dat andere kanaal (zelfde regel in _log_to_discord)
 App.DISCORD_CHANNELS = [
   { id: 'productie-logs', group: 'Logs', hint: 'Productie en verwijderde invoer' },
   { id: 'uitbetalingen',  group: 'Logs', hint: 'Elke uitbetaling' },
-  { id: 'beheer-logs',    group: 'Logs', hint: 'Prioriteiten, voorraad, producten, personeel en instellingen' },
+  { id: 'prioriteiten',   group: 'Logs', hint: 'Elke prioriteit die verandert (Urgent, Niet maken, …). Leeg = in #beheer-logs', fallback: 'beheer-logs' },
+  { id: 'beheer-logs',    group: 'Logs', hint: 'Voorraad, producten, personeel en instellingen' },
+  { id: 'warns',          group: 'Team', hint: 'Elke warn (met een ping naar die persoon) en elke ingetrokken warn. Leeg = in #beheer-logs', fallback: 'beheer-logs' },
   { id: 'afwezigheid',    group: 'Team', hint: 'Elke afwezigheidsmelding, en of ze goedgekeurd is' },
   { id: 'ledenlijst',     group: 'Team', hint: 'Eén bericht met het hele team (aanwezig / afwezig), wordt automatisch bijgewerkt' }
 ];
@@ -104,6 +108,21 @@ App.ABSENCE = {
     goedgekeurd: { label: 'Goedgekeurd', tone: 'green', icon: 'check' },
     afgekeurd:   { label: 'Afgekeurd',   tone: 'red',   icon: 'x' }
   }
+};
+
+// Warns: enkel wie personeel beheert geeft warns; je ziet je eigen warns, de leiding ziet alles.
+// Een warn vervalt na een aantal dagen (of blijft). Bij LIMIT actieve warns: gesprek / ontslag bespreken.
+// ⚠️ soorten ook in schema.sql (warns.level, _warn_label)
+App.WARNS = {
+  LIMIT: 3,
+  MAX_REASON: 300,
+  LEVELS: [
+    { id: 'verwittiging', label: 'Verwittiging', tone: 'gold', icon: 'info',  emoji: '🟡', hint: 'Lichte waarschuwing' },
+    { id: 'warn',         label: 'Warn',         tone: 'red',  icon: 'alert', emoji: '🟥', hint: 'Officiële warn' },
+    { id: 'laatste',      label: 'Laatste warn', tone: 'ink',  icon: 'ban',   emoji: '⛔', hint: 'Hierna volgt ontslag' }
+  ],
+  DAYS: [{ d: 14, label: '14 dagen' }, { d: 30, label: '30 dagen' }, { d: 60, label: '60 dagen' }, { d: 0, label: 'Blijvend' }],
+  DEFAULT_DAYS: 30
 };
 
 App.ERR = {
@@ -131,5 +150,7 @@ App.ERR = {
   ONGELDIGE_DATUM: 'Kies een geldige periode: niet in het verleden, "tot" niet vóór "van", en maximum 60 dagen.',
   AL_AFWEZIG: 'Er staat al een afwezigheid in die periode.',
   TOELICHTING_NODIG: 'Geef een korte toelichting bij "Andere".',
+  REDEN_NODIG: 'Geef een duidelijke reden (minstens 3 tekens).',
+  ZELF: 'Je kan jezelf geen warn geven.',
   AL_INGESTELD: 'Het portaal is al opgestart: vraag de eigenaar om je toe te voegen.'
 };

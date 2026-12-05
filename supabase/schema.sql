@@ -5,12 +5,12 @@
 -- Opnieuw uitvoeren kan geen kwaad: bestaande data blijft staan.
 --
 -- Wat zit erin:
---   1. tabellen (members, products, entries, payouts, logs, settings, absences, discord_bot, discord_channels)
+--   1. tabellen (members, products, entries, payouts, logs, settings, absences, warns, discord_bot, discord_channels)
 --   2. beveiliging: lezen kan enkel als actief personeelslid (inloggen met Discord),
 --      schrijven kan enkel via de functies hieronder — die controleren zelf de rechten
 --   3. alle acties van de site (fn_*), met dezelfde regels als de preview
 --   4. elke logregel gaat automatisch naar het juiste Discord-kanaal (via je eigen Discord-bot)
---   5. afwezigheid + de ledenlijst in Discord (één bericht dat de bot zelf bijwerkt)
+--   5. afwezigheid + de ledenlijst in Discord (één bericht dat de bot zelf bijwerkt) + warns
 --   6. de producten van de menukaart als startdata
 --
 -- ⚠️ De rollen/rechten staan ook in assets/js/config.js (App.ROLES) — hou ze gelijk (_perms).
@@ -118,7 +118,7 @@ alter table discord_channels add column if not exists content_hash text;   -- le
 alter table discord_channels add column if not exists last_code    int;    -- antwoord van Discord (bij bewerken via "http")
 alter table discord_channels add column if not exists last_error   text;
 alter table discord_channels drop constraint if exists discord_channels_channel_check;
-alter table discord_channels add constraint discord_channels_channel_check check (channel in ('productie-logs', 'uitbetalingen', 'beheer-logs', 'afwezigheid', 'ledenlijst'));
+alter table discord_channels add constraint discord_channels_channel_check check (channel in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns'));
 
 -- afwezigheid: melden met periode + reden; wie personeel beheert keurt goed of af (afgekeurd telt niet als afwezig)
 create table if not exists absences (
@@ -135,6 +135,18 @@ create table if not exists absences (
   check (date_to >= date_from)
 );
 create index if not exists absences_member_idx on absences (member_id, date_from);
+
+-- warns: enkel wie personeel beheert geeft ze; je ziet je eigen warns, de leiding ziet alles (zie beveiliging)
+create table if not exists warns (
+  id         uuid primary key default gen_random_uuid(),
+  member_id  uuid not null references members(id) on delete cascade,
+  level      text not null check (level in ('verwittiging', 'warn', 'laatste')),
+  reason     text not null check (char_length(reason) between 3 and 300),
+  by_id      uuid references members(id) on delete set null,
+  created_at timestamptz not null default now(),
+  expires_on date             -- laatste dag dat de warn telt; leeg = blijvend
+);
+create index if not exists warns_member_idx on warns (member_id, created_at);
 -- oude koppeling via webhooks (vervangen door de bot)
 drop function if exists fn_webhook_channels();
 drop table if exists discord_webhooks;
@@ -173,6 +185,17 @@ begin
   if p_perm is not null and not (p_perm = any(_perms(v.role))) then raise exception 'GEEN_RECHT'; end if;
   return v;
 end $$;
+
+-- heeft wie ingelogd is dit recht? / wie ben ik? (voor de leesregels van warns en logs)
+create or replace function _can(p_perm text) returns boolean
+language sql stable security definer set search_path = public, auth as $$
+  select exists (select 1 from members where active and discord_id = _my_discord() and p_perm = any(_perms(role)));
+$$;
+
+create or replace function _my_member() returns uuid
+language sql stable security definer set search_path = public, auth as $$
+  select id from members where active and discord_id = _my_discord();
+$$;
 
 -- ============================================================
 -- 3. HULPFUNCTIES
@@ -247,6 +270,11 @@ language sql immutable as $$
                 when 'familie' then 'Familie' when 'andere' then 'Andere' else p end;
 $$;
 
+create or replace function _warn_label(p text) returns text
+language sql immutable as $$
+  select case p when 'verwittiging' then 'Verwittiging' when 'warn' then 'Warn' when 'laatste' then 'Laatste warn' else p end;
+$$;
+
 -- vandaag in België (de server draait in UTC)
 create or replace function _today() returns date
 language sql stable as $$ select (now() at time zone 'Europe/Brussels')::date; $$;
@@ -269,16 +297,23 @@ exception when others then return null;
 end $$;
 
 -- één bericht (embed) via de bot naar een kanaal sturen; geeft het verzoek-ID terug of null
-create or replace function _discord_send(p_channel text, p_embed jsonb) returns bigint
+-- p_ping = Discord-ID van wie een melding moet krijgen (enkel die persoon, nooit @everyone)
+drop function if exists _discord_send(text, jsonb);
+create or replace function _discord_send(p_channel text, p_embed jsonb, p_ping text default null) returns bigint
 language plpgsql security definer set search_path = public, net as $$
-declare v_token text; v_cid text; v_req bigint;
+declare v_token text; v_cid text; v_req bigint; v_body jsonb;
 begin
   select token into v_token from discord_bot where id;
   select channel_id into v_cid from discord_channels where channel = p_channel;
   if v_token is null or v_cid is null then return null; end if;
+  v_body := jsonb_build_object('embeds', jsonb_build_array(p_embed), 'allowed_mentions', jsonb_build_object('parse', '[]'::jsonb));
+  if p_ping ~ '^\d{17,20}$' then
+    v_body := v_body || jsonb_build_object('content', '<@' || p_ping || '>',
+                                           'allowed_mentions', jsonb_build_object('parse', '[]'::jsonb, 'users', jsonb_build_array(p_ping)));
+  end if;
   v_req := net.http_post(
     url := 'https://discord.com/api/v10/channels/' || v_cid || '/messages',
-    body := jsonb_build_object('embeds', jsonb_build_array(p_embed), 'allowed_mentions', jsonb_build_object('parse', '[]'::jsonb)),
+    body := v_body,
     headers := jsonb_build_object('Content-Type', 'application/json', 'Authorization', 'Bot ' || v_token,
                                   'User-Agent', 'DiscordBot (https://tanguyvdp.github.io/Website_Pizzeria_Falcone/, 1.0)'));
   update discord_channels set last_request = v_req, last_code = null, last_error = null, last_ts = now() where channel = p_channel;
@@ -447,8 +482,12 @@ begin
          'description', '**' || v_me.name || '** testte de koppeling. Vanaf nu komen hier: '
            || case r.channel when 'productie-logs' then 'productie en verwijderde invoer.'
                              when 'uitbetalingen' then 'alle uitbetalingen.'
+                             when 'prioriteiten' then 'elke prioriteit die verandert (Urgent, Niet maken, …).'
                              when 'afwezigheid' then 'alle afwezigheidsmeldingen, en of ze goedgekeurd zijn.'
-                             else 'prioriteiten, voorraad, producten, personeel en instellingen.' end,
+                             when 'warns' then 'elke warn (met een ping naar die persoon) en elke ingetrokken warn.'
+                             else 'voorraad, producten, personeel en instellingen'
+                                  || case when not exists (select 1 from discord_channels where channel = 'prioriteiten') then ', prioriteiten' else '' end
+                                  || case when not exists (select 1 from discord_channels where channel = 'warns') then ', warns' else '' end || '.' end,
          'color', 3046735,
          'timestamp', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
          'footer', jsonb_build_object('text', 'Pizzeria Falcone · personeelsportaal'))) is not null then
@@ -738,7 +777,7 @@ begin
     end if;
     if jsonb_typeof(v_d -> 'channels') = 'object' then
       for v_k, v_v in select * from jsonb_each_text(v_d -> 'channels') loop
-        if v_k not in ('productie-logs', 'uitbetalingen', 'beheer-logs', 'afwezigheid', 'ledenlijst') then continue; end if;
+        if v_k not in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns') then continue; end if;
         v_v := trim(coalesce(v_v, ''));
         if v_v = '' then
           delete from discord_channels where channel = v_k;
@@ -826,6 +865,47 @@ begin
     jsonb_build_object('memberId', v_a.member_id, 'from', v_a.date_from, 'to', v_a.date_to, 'reason', v_a.reason, 'status', 'geschrapt'));
 end $$;
 
+-- ---------- warns ----------
+-- enkel met recht "personeel"; niet jezelf, niet de eigenaar, en leiding (manager) enkel door de (mede-)eigenaar
+create or replace function fn_add_warn(p_member uuid, p_level text, p_reason text, p_days int default 30) returns warns
+language plpgsql security definer set search_path = public, auth as $$
+declare
+  v_me members := _need('personeel'); v_t members; v_w warns; v_n int;
+  v_r text := left(_clean(p_reason), 300); v_d int := coalesce(p_days, 30);
+begin
+  select * into v_t from members where id = p_member and active;
+  if v_t.id is null then raise exception 'NIET_GEVONDEN'; end if;
+  if v_t.id = v_me.id then raise exception 'ZELF'; end if;
+  if v_t.role = 'eigenaar' then raise exception 'EIGENAAR'; end if;
+  if 'personeel' = any(_perms(v_t.role)) and not ('instellingen' = any(_perms(v_me.role))) then raise exception 'GEEN_RECHT'; end if;
+  if p_level is null or p_level not in ('verwittiging', 'warn', 'laatste') then raise exception 'ONGELDIGE_INSTELLING'; end if;
+  if char_length(v_r) < 3 then raise exception 'REDEN_NODIG'; end if;
+  if v_d not between 0 and 365 then raise exception 'ONGELDIGE_INSTELLING'; end if;
+  insert into warns (member_id, level, reason, by_id, expires_on)
+    values (v_t.id, p_level, v_r, v_me.id, case when v_d > 0 then _today() + v_d end)
+    returning * into v_w;
+  select count(*) into v_n from warns where member_id = v_t.id and (expires_on is null or expires_on >= _today());
+  perform _log('warn', v_me.id, '**' || v_me.name || '** gaf **' || v_t.name || '** een **' || _warn_label(p_level) || '**',
+    jsonb_build_object('memberId', v_t.id, 'level', p_level, 'reason', v_r, 'expires', v_w.expires_on, 'active', v_n,
+                       'status', 'gegeven', 'ping', v_t.discord_id));
+  return v_w;
+end $$;
+
+create or replace function fn_delete_warn(p_id uuid) returns void
+language plpgsql security definer set search_path = public, auth as $$
+declare v_me members := _need('personeel'); v_w warns; v_t members;
+begin
+  select * into v_w from warns where id = p_id for update;
+  if v_w.id is null then raise exception 'NIET_GEVONDEN'; end if;
+  select * into v_t from members where id = v_w.member_id;
+  if v_w.member_id = v_me.id or ('personeel' = any(_perms(v_t.role)) and not ('instellingen' = any(_perms(v_me.role)))) then
+    raise exception 'GEEN_RECHT';
+  end if;
+  delete from warns where id = p_id;
+  perform _log('warn', v_me.id, '**' || v_me.name || '** trok de ' || lower(_warn_label(v_w.level)) || ' van **' || coalesce(v_t.name, 'onbekend') || '** in',
+    jsonb_build_object('memberId', v_w.member_id, 'level', v_w.level, 'reason', v_w.reason, 'status', 'ingetrokken'));
+end $$;
+
 -- ============================================================
 -- 5. DISCORD: elke logregel → het juiste kanaal (via de bot)
 -- ============================================================
@@ -834,7 +914,12 @@ language plpgsql security definer set search_path = public as $$
 declare v_channel text; v_title text; v_color int; v_fields jsonb := '[]';
 begin
   v_channel := case new.type when 'productie' then 'productie-logs' when 'verwijderd' then 'productie-logs'
-                             when 'uitbetaling' then 'uitbetalingen' when 'afwezigheid' then 'afwezigheid' else 'beheer-logs' end;
+                             when 'uitbetaling' then 'uitbetalingen' when 'afwezigheid' then 'afwezigheid'
+                             when 'prioriteit' then 'prioriteiten' when 'warn' then 'warns' else 'beheer-logs' end;
+  -- #prioriteiten en #warns niet gekoppeld → dan in #beheer-logs (zelfde regel als App.DISCORD_CHANNELS.fallback)
+  if v_channel in ('prioriteiten', 'warns') and not exists (select 1 from discord_channels where channel = v_channel) then
+    v_channel := 'beheer-logs';
+  end if;
   if not exists (select 1 from discord_channels where channel = v_channel) then return new; end if;
 
   v_title := case new.type
@@ -844,12 +929,16 @@ begin
     when 'afwezigheid' then case new.data ->> 'status' when 'aangevraagd' then '📅 Afwezigheid · te keuren'
                                  when 'goedgekeurd' then '✅ Afwezigheid · goedgekeurd' when 'afgekeurd' then '❌ Afwezigheid · afgekeurd'
                                  else '🗑️ Afwezigheid geschrapt' end
+    when 'warn' then case when new.data ->> 'status' = 'ingetrokken' then '↩️ Warn ingetrokken'
+                          else case new.data ->> 'level' when 'verwittiging' then '🟡 Verwittiging' when 'laatste' then '⛔ Laatste warn' else '🟥 Warn' end end
     else new.type end;
   v_color := case new.type
     when 'productie' then 3046735 when 'verwijderd' then 11740702 when 'uitbetaling' then 13214247
     when 'prioriteit' then 11740702 when 'product' then 13214247
     when 'afwezigheid' then case new.data ->> 'status' when 'aangevraagd' then 13214247 when 'goedgekeurd' then 3046735
                                  when 'afgekeurd' then 11740702 else 7039851 end
+    when 'warn' then case when new.data ->> 'status' = 'ingetrokken' then 7039851
+                          else case new.data ->> 'level' when 'verwittiging' then 13214247 when 'laatste' then 3811360 else 11740702 end end
     else 7039851 end;
   if new.type = 'productie' and new.data ? 'amount' then
     v_fields := jsonb_build_array(
@@ -877,6 +966,19 @@ begin
       v_fields := v_fields || jsonb_build_object('name', 'Reactie', 'value', left(new.data ->> 'reply', 200), 'inline', false);
     end if;
   end if;
+  if new.type = 'warn' and new.data ? 'reason' then
+    v_fields := jsonb_build_array(jsonb_build_object('name', 'Reden', 'value', left(new.data ->> 'reason', 1000), 'inline', false));
+    if new.data ->> 'status' = 'gegeven' then
+      v_fields := v_fields
+        || jsonb_build_object('name', 'Telt tot', 'inline', true, 'value',
+             case when new.data ->> 'expires' is null then 'Blijvend' else 't.e.m. ' || _day_label((new.data ->> 'expires')::date) end)
+        || jsonb_build_object('name', 'Actieve warns', 'inline', true, 'value', coalesce(new.data ->> 'active', '1') || ' / 3');
+      if coalesce((new.data ->> 'active')::int, 0) >= 3 then
+        v_fields := v_fields || jsonb_build_object('name', '⚠️ Let op', 'inline', false,
+                                                   'value', 'Dit is de ' || (new.data ->> 'active') || 'e actieve warn: tijd voor een gesprek.');
+      end if;
+    end if;
+  end if;
   if new.type = 'instelling' and new.data ? 'text' then
     v_fields := jsonb_build_array(jsonb_build_object('name', 'Mededeling', 'value', left(new.data ->> 'text', 1000), 'inline', false));
   end if;
@@ -884,7 +986,8 @@ begin
   perform _discord_send(v_channel, jsonb_build_object(
     'title', v_title, 'description', new.text, 'color', v_color, 'fields', v_fields,
     'timestamp', to_char(new.ts at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
-    'footer', jsonb_build_object('text', 'Pizzeria Falcone · personeelsportaal')));
+    'footer', jsonb_build_object('text', 'Pizzeria Falcone · personeelsportaal')),
+    case when new.type = 'warn' and new.data ->> 'status' = 'gegeven' then new.data ->> 'ping' end);
   return new;
 exception when others then
   return new;   -- Discord mag een actie op de site nooit tegenhouden
@@ -915,12 +1018,13 @@ alter table payouts          enable row level security;
 alter table logs             enable row level security;
 alter table settings         enable row level security;
 alter table absences         enable row level security;
+alter table warns            enable row level security;
 alter table discord_bot      enable row level security;
 alter table discord_channels enable row level security;
 
 -- leesrecht expliciet geven (werkt ook als "Grant API access to new tables" uit stond bij het aanmaken)
 grant usage on schema public to anon, authenticated;
-grant select on members, products, entries, payouts, logs, settings, absences to authenticated;
+grant select on members, products, entries, payouts, logs, settings, absences, warns to authenticated;
 
 -- lezen: enkel actieve personeelsleden. Schrijven: nooit rechtstreeks, enkel via fn_*.
 do $$
@@ -934,16 +1038,24 @@ begin
 end $$;
 revoke all on discord_bot, discord_channels from anon, authenticated;
 
+-- warns: je eigen warns, of alles met recht "personeel". Warn-logs (met de reden) enkel voor de leiding.
+drop policy if exists "personeel leest" on warns;
+drop policy if exists "warns lezen" on warns;
+create policy "warns lezen" on warns for select to authenticated using (_is_member() and (member_id = _my_member() or _can('personeel')));
+revoke insert, update, delete, truncate on warns from anon, authenticated;
+drop policy if exists "personeel leest" on logs;
+create policy "personeel leest" on logs for select to authenticated using (_is_member() and (type <> 'warn' or _can('personeel')));
+
 -- interne hulpfuncties niet rechtstreeks aanroepbaar vanaf de site
 revoke execute on function _log(text, uuid, text, jsonb) from public, anon, authenticated;
 revoke execute on function _need(text) from public, anon, authenticated;
 revoke execute on function _my_discord() from public, anon, authenticated;
 revoke execute on function _log_to_discord() from public, anon, authenticated;
-revoke execute on function _discord_send(text, jsonb) from public, anon, authenticated;
+revoke execute on function _discord_send(text, jsonb, text) from public, anon, authenticated;
 revoke execute on function _discord_api(text, text, jsonb) from public, anon, authenticated;
 revoke execute on function _ledenlijst_sync(boolean) from public, anon, authenticated;
 revoke execute on function _ledenlijst_trigger() from public, anon, authenticated;
-grant execute on function _is_member() to authenticated;   -- nodig voor de leesregels
+grant execute on function _is_member(), _can(text), _my_member() to authenticated;   -- nodig voor de leesregels
 
 -- acties: enkel voor ingelogde gebruikers (elke functie controleert zelf de rechten)
 do $$
@@ -963,7 +1075,7 @@ grant execute on function fn_status() to anon;   -- inlogscherm: "staat er al ie
 do $$
 declare t text;
 begin
-  foreach t in array array['members', 'products', 'entries', 'payouts', 'logs', 'settings', 'absences'] loop
+  foreach t in array array['members', 'products', 'entries', 'payouts', 'logs', 'settings', 'absences', 'warns'] loop
     begin
       execute format('alter publication supabase_realtime add table %I', t);
     exception when duplicate_object then null;

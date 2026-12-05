@@ -96,6 +96,17 @@
     return mine.length ? mine.map(a => a.to).sort().pop() : null;
   };
 
+  /* ---------- warns ---------- */
+  L.warnLevel = id => App.WARNS.LEVELS.find(l => l.id === id) || App.WARNS.LEVELS[1];
+  // actief = nog niet vervallen (expires = 'YYYY-MM-DD', laatste geldige dag; null = blijvend)
+  L.warnActive = (w, today = U.dkey(Date.now())) => !w.expires || w.expires >= today;
+  // de warns die jij mag zien: alles met recht "personeel", anders enkel je eigen (live doet de database hetzelfde)
+  L.warns = memberId => (db().warns || []).filter(w => !memberId || w.memberId === memberId).sort((a, b) => b.ts - a.ts);
+  L.activeWarns = memberId => L.warns(memberId).filter(w => L.warnActive(w));
+  // mag ik deze persoon een warn geven? (zelfde regels als fn_add_warn)
+  L.canWarn = (target, me = App.store.me()) => !!me && !!target && target.active && target.id !== me.id && App.store.can('personeel', me)
+    && target.role !== 'eigenaar' && (!(L.role(target.role).perms || []).includes('personeel') || App.store.can('instellingen', me));
+
   // voorraad: 0 = op (rood), minder dan LOW_STOCK = bijna op (goud)
   L.LOW_STOCK = 10;
   L.stockTone = p => p.stock <= 0 ? 'red' : p.stock < L.LOW_STOCK ? 'gold' : 'green';

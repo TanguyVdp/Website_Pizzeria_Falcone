@@ -9,7 +9,7 @@
   const U = App.U;
   const KEY = App.CONFIG.STORAGE_KEY;
   const SKEY = KEY + '-sessie';
-  const VERSION = 10;
+  const VERSION = 11;
   const DAY = 864e5;
   const listeners = new Set();
   let db = null;
@@ -140,6 +140,20 @@
       { memberId: 'm13', from: dk(-6), to: dk(-4), reason: 'andere', note: 'Verhuis', status: 'goedgekeurd', reply: '', reviewedBy: 'm3', ts: at(9, 12) }
     ].map(a => ({ id: U.uid(), ...a }));
     extra(at(0, 9, 40), 'afwezigheid', 'm12', `**Muis A.** meldt zich afwezig op ${U.dayLabel(dk(0))} (Ziek)`);
+    // warns: expires = laatste geldige dag ('YYYY-MM-DD'), null = blijvend
+    const warns = [
+      ['m11', 'verwittiging', 'Onvriendelijk tegen klanten aan de toog', 'm3', 50, 14],
+      ['m8', 'verwittiging', 'Kassa niet afgesloten na de dienst', 'm4', 12, 30],
+      ['m13', 'verwittiging', 'Te laat op dienst zonder te verwittigen', 'm3', 6, 30],
+      ['m8', 'warn', 'Niet komen opdagen op een afgesproken dienst', 'm2', 2, 30],
+      ['m14', 'warn', 'Producten meegenomen zonder ze te registreren', 'm1', 1, 60]
+    ].map(([memberId, level, reason, byId, ago, days]) => {
+      const ts = at(ago, 20, 15);
+      const w = { id: U.uid(), memberId, level, reason, byId, ts, expires: days ? U.dkey(U.addDays(ts, days)) : null };
+      const by = members.find(x => x.id === byId), t = members.find(x => x.id === memberId);
+      logs.push({ id: U.uid(), ts, type: 'warn', actorId: byId, text: `**${by.name}** gaf **${t.name}** een **${App.L.warnLevel(level).label}**`, data: { memberId, level, reason, expires: w.expires, status: 'gegeven' } });
+      return w;
+    });
     logs.sort((a, b) => b.ts - a.ts);
 
     return {
@@ -161,7 +175,7 @@
           status: {}
         }
       },
-      members, products, entries, payouts, logs, absences
+      members, products, entries, payouts, logs, absences, warns
     };
   }
 
@@ -508,6 +522,41 @@
         ? `**${m.name}** schrapte een eigen afwezigheid (${U.dayLabel(a.from)}${a.to !== a.from ? ' → ' + U.dayLabel(a.to) : ''})`
         : `**${m.name}** schrapte de afwezigheid van **${t ? t.name : 'onbekend'}** (${U.dayLabel(a.from)}${a.to !== a.from ? ' → ' + U.dayLabel(a.to) : ''})`,
         { memberId: a.memberId, from: a.from, to: a.to, reason: a.reason, status: 'geschrapt' });
+      emit();
+    },
+
+    /* --- warns (zelfde regels als fn_add_warn / fn_delete_warn) --- */
+    async addWarn({ memberId, level, reason, days }) {
+      const m = need('personeel');
+      await latency();
+      const t = member(memberId);
+      if (!t || !t.active) fail('NIET_GEVONDEN');
+      if (t.id === m.id) fail('ZELF');
+      if (t.role === 'eigenaar') fail('EIGENAAR');
+      if (can('personeel', t) && !can('instellingen', m)) fail('GEEN_RECHT');
+      if (!App.WARNS.LEVELS.some(l => l.id === level)) fail('ONGELDIGE_INSTELLING');
+      reason = cleanName(reason).slice(0, App.WARNS.MAX_REASON);
+      if (reason.length < 3) fail('REDEN_NODIG');
+      const d = int(days ?? App.WARNS.DEFAULT_DAYS, 0, 365);
+      if (d == null) fail('ONGELDIGE_INSTELLING');
+      const w = { id: U.uid(), memberId: t.id, level, reason, byId: m.id, ts: Date.now(), expires: d ? U.dkey(U.addDays(Date.now(), d)) : null };
+      db.warns.push(w);
+      const active = db.warns.filter(x => x.memberId === t.id && App.L.warnActive(x)).length;
+      log('warn', `**${m.name}** gaf **${t.name}** een **${App.L.warnLevel(level).label}**`,
+        { memberId: t.id, level, reason, expires: w.expires, active, status: 'gegeven' });
+      emit();
+      return w;
+    },
+    async deleteWarn(id) {
+      const m = need('personeel');
+      await latency();
+      const w = db.warns.find(x => x.id === id);
+      if (!w) fail('NIET_GEVONDEN');
+      const t = member(w.memberId);
+      if (w.memberId === m.id || (t && can('personeel', t) && !can('instellingen', m))) fail('GEEN_RECHT');
+      db.warns = db.warns.filter(x => x !== w);
+      log('warn', `**${m.name}** trok de ${App.L.warnLevel(w.level).label.toLowerCase()} van **${t ? t.name : 'onbekend'}** in`,
+        { memberId: w.memberId, level: w.level, reason: w.reason, status: 'ingetrokken' });
       emit();
     },
 
