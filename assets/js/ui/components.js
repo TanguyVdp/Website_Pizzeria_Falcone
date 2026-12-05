@@ -74,6 +74,37 @@
     </div>`;
   };
 
+  /* ---------- Discord-kanaal instellen vanop een pagina (enkel (mede-)eigenaar) ---------- */
+  // C.dcChannel('afwezigheid', { ok: 'wat er in komt', missing: 'wat er gebeurt zolang het niet gekoppeld is' }) → html of ''
+  // C.dcLinked(kanaal) = is het gekoppeld (om de kaart boven- of onderaan te zetten); C.mountDcChannel(el) koppelt het opslaan
+  C.dcLinked = ch => !!App.store.db.settings.discord.channels[ch];
+  C.dcChannel = (ch, { ok = '', missing = '', cls = '' } = {}) => {
+    if (!App.store.can('instellingen')) return '';
+    const dc = App.store.db.settings.discord, id = dc.channels[ch] || '', st = dc.status[ch];
+    const good = st && st.code >= 200 && st.code < 300, bad = st && st.code != null && !good;
+    return `
+      <form class="card abs-dc ${cls}" data-dc="${ch}" autocomplete="off">
+        <div class="abs-dc-in">
+          <span class="abs-dc-ic">${I('discord', 18)}</span>
+          <div class="grow">
+            <div class="strong">Discord-kanaal ${C.chan(ch)} ${id ? (bad ? C.badge('Fout', 'red', 'alert', 'sm') : C.badge(good ? 'Werkt' : 'Gekoppeld', 'green', 'check', 'sm')) : C.badge('Niet gekoppeld', 'gold', '', 'sm')}</div>
+            <div class="cell-sub">${id
+              ? (bad ? 'Discord weigerde het laatste bericht (' + st.code + '). Kijk na of de bot dit kanaal mag zien en erin mag posten.' : ok)
+              : 'Plak het kanaal-ID (rechtsklik op het kanaal → Kanaal-ID kopiëren). ' + missing}
+              ${dc.bot ? '' : ' <b>Koppel eerst de bot bij Instellingen.</b>'}</div>
+          </div>
+          <input class="input mono" name="ch" inputmode="numeric" spellcheck="false" placeholder="kanaal-ID" value="${U.esc(id)}">
+          <button class="btn btn-primary">${I('check', 15)}Opslaan</button>
+        </div>
+      </form>`;
+  };
+  C.mountDcChannel = el => el.querySelectorAll('form[data-dc]').forEach(f => f.addEventListener('submit', e => {
+    e.preventDefault();
+    const ch = f.dataset.dc, v = f.querySelector('[name=ch]').value.trim();
+    if (v === (App.store.db.settings.discord.channels[ch] || '')) return C.toast('Er is niets gewijzigd', 'red');
+    App.run(() => App.store.saveSettings({ discord: { channels: { [ch]: v } } }), v ? `Kanaal **#${ch}** gekoppeld` : `Kanaal **#${ch}** losgekoppeld`);
+  }));
+
   /* ---------- modal ---------- */
   C.modal = ({ title, sub = '', body = '', submit = 'Opslaan', cancel = 'Annuleren', tone = 'primary', wide = false, onSubmit, onMount, onClose, hideCancel = false }) => {
     const ov = document.createElement('div');

@@ -151,24 +151,11 @@
       const mijn = info.list.filter(a => a.memberId === me.id && a.to >= today);
       const mijnNu = info.now.find(a => a.memberId === me.id);
       const lijst = ui.tab === 'gepland' ? info.upcoming : info.past.slice(0, 15);
-      // (mede-)eigenaar: het Discord-kanaal voor afwezigheden meteen hier instellen
-      const dc = store.db.settings.discord, chId = dc.channels.afwezigheid || '', st = dc.status.afwezigheid;
-      const chOk = st && st.code >= 200 && st.code < 300, chErr = st && st.code != null && !chOk;
-      const dcCard = !store.can('instellingen') ? '' : `
-        <form class="card abs-dc ${chId ? 'mt' : ''}" data-dc autocomplete="off">
-          <div class="abs-dc-in">
-            <span class="abs-dc-ic">${I('discord', 18)}</span>
-            <div class="grow">
-              <div class="strong">Discord-kanaal ${C.chan('afwezigheid')} ${chId ? (chErr ? C.badge('Fout', 'red', 'alert', 'sm') : C.badge(chOk ? 'Werkt' : 'Gekoppeld', 'green', 'check', 'sm')) : C.badge('Niet gekoppeld', 'gold', '', 'sm')}</div>
-              <div class="cell-sub">${chId
-                ? (chErr ? 'Discord weigerde het laatste bericht (' + st.code + '). Kijk na of de bot dit kanaal mag zien en erin mag posten.' : 'Elke melding, goedkeuring en afkeuring komt automatisch in dit kanaal.')
-                : 'Plak het kanaal-ID (rechtsklik op het kanaal → Kanaal-ID kopiëren). Tot dan komen meldingen in #beheer-logs.'}
-                ${dc.bot ? '' : ' <b>Koppel eerst de bot bij Instellingen.</b>'}</div>
-            </div>
-            <input class="input mono" name="ch" inputmode="numeric" spellcheck="false" placeholder="kanaal-ID" value="${U.esc(chId)}">
-            <button class="btn btn-primary">${I('check', 15)}Opslaan</button>
-          </div>
-        </form>`;
+      // (mede-)eigenaar: het Discord-kanaal voor afwezigheden meteen hier instellen (bovenaan zolang het niet gekoppeld is)
+      const chId = C.dcLinked('afwezigheid');
+      const dcCard = C.dcChannel('afwezigheid', { cls: chId ? 'mt' : '',
+        ok: 'Elke melding, goedkeuring en afkeuring komt automatisch in dit kanaal.',
+        missing: 'Tot dan komen meldingen in #beheer-logs.' });
 
       return `
         ${C.pageHead({
@@ -216,13 +203,7 @@
         ${chId ? dcCard : ''}`;
     },
     mount(el, { me }) {
-      const dcForm = el.querySelector('[data-dc]');
-      if (dcForm) dcForm.addEventListener('submit', e => {
-        e.preventDefault();
-        const v = dcForm.querySelector('[name=ch]').value.trim();
-        if (v === (store.db.settings.discord.channels.afwezigheid || '')) return C.toast('Er is niets gewijzigd', 'red');
-        App.run(() => store.saveSettings({ discord: { channels: { afwezigheid: v } } }), v ? 'Kanaal **#afwezigheid** gekoppeld' : 'Kanaal **#afwezigheid** losgekoppeld');
-      });
+      C.mountDcChannel(el);
       el.addEventListener('click', async e => {
         if (e.target.closest('[data-melden]')) return openMelden(me);
         const seg = e.target.closest('[data-seg="absTab"]');

@@ -10,6 +10,11 @@
       const ann = db.settings.announcement;
       const counts = Object.fromEntries(App.PRIORITIES.map(p => [p.id, db.products.filter(x => x.active && x.priority === p.id).length]));
       const low = db.products.filter(p => p.active && p.priority !== 'stop' && p.stock < L.LOW_STOCK);
+      const prioLogs = db.logs.filter(l => l.type === 'prioriteit' || l.type === 'voorraad').slice(0, 12);
+      const linked = C.dcLinked('prioriteiten');
+      const dcCard = C.dcChannel('prioriteiten', { cls: linked ? 'mt' : '',
+        ok: 'Elke prioriteit die verandert (Urgent, Niet maken, …) komt automatisch in dit kanaal.',
+        missing: 'Tot dan komen prioriteit-logs in #beheer-logs.' });
 
       return `
         ${C.pageHead({
@@ -18,7 +23,8 @@
           sub: 'Bepaal wat het team eerst moet maken. Medewerkers zien deze volgorde op hun overzicht en bij het invoeren.'
         })}
 
-        <div class="grid g-main">
+        ${linked ? '' : dcCard}
+        <div class="grid g-main ${!linked && dcCard ? 'mt' : ''}">
           <div class="card">
             ${C.cardHead('Mededeling voor het team', 'Verschijnt bovenaan het overzicht van iedereen', ann ? `<span class="cell-sub">${U.ts(ann.ts)} · ${U.esc(L.memberName(ann.byId))}</span>` : '', 'megaphone')}
             <div class="card-pad" style="padding-top:0">
@@ -56,9 +62,16 @@
             </tbody>
           </table></div>
           <div class="card-foot">${I('info', 14)}<span class="grow">Elke geregistreerde productie telt automatisch bij de voorraad op. Verkopen trek je af door de voorraad hier aan te passen.</span></div>
-        </div>`;
+        </div>
+
+        <div class="card mt">
+          ${C.cardHead('Logs over de prioriteiten', 'Wie wat wijzigde aan prioriteiten en voorraad', `<a class="btn btn-sm btn-ghost" href="#/beheer/logboek">Volledig logboek ${I('arrowRight', 14)}</a>`, 'clipboard')}
+          <div class="feed">${prioLogs.map(C.feedItem).join('') || C.empty('flag', 'Nog niets gewijzigd', 'Zodra iemand een prioriteit of voorraad aanpast, zie je het hier.')}</div>
+        </div>
+        ${linked ? dcCard : ''}`;
     },
     mount(el) {
+      C.mountDcChannel(el);
       el.addEventListener('click', async e => {
         const b = e.target.closest('[data-prio]');
         if (b && !b.classList.contains('on')) {
