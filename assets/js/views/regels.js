@@ -58,12 +58,14 @@
       const total = blocks.reduce((n, b) => n + b.items.length, 0);
 
       return `
-        ${C.pageHead({
-          eyebrow: 'Team',
-          title: 'Huis<em>regels</em>',
-          sub: 'Wie bij Pizzeria Falcone werkt, houdt zich aan deze regels. Wie een regel overtreedt, krijgt een warn (3de warn = ontslag).',
-          actions: canEdit ? `<button class="btn btn-primary" data-edit>${I('pencil', 15)}Regels bewerken</button>` : ''
-        })}
+        <div class="rules-top">
+          <img class="rules-banner" src="assets/img/regels-banner.png" alt="Pizzeria Falcone · Regels · Lees ze goed voor je begint">
+          <div class="rules-lead">
+            <p>Wie bij Pizzeria Falcone werkt, houdt zich aan deze regels.</p>
+            <p class="muted">Wie een regel overtreedt, krijgt een warn. Een warn vervalt na 14 dagen; de 3de warn betekent ontslag.</p>
+            ${canEdit ? `<button class="btn btn-primary" data-edit>${I('pencil', 15)}Regels bewerken</button>` : ''}
+          </div>
+        </div>
 
         ${intro.length ? `<div class="announce"><span class="a-ic">${I('info', 18)}</span><div class="grow">${intro.map(l => `<div class="a-text">${C.md(l)}</div>`).join('')}</div></div>` : ''}
 
