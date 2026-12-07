@@ -131,6 +131,47 @@
     items: db().products.filter(p => p.cat === c.id && (!onlyActive || p.active)).sort((a, b) => a.order - b.order)
   })).filter(g => g.items.length);
 
+  /* ---------- inkopen: ingrediënten & recepten ---------- */
+  const r2 = n => Math.round(n * 100) / 100;
+  L.ingredient = id => (db().ingredients || []).find(i => i.id === id);
+  L.ingredients = () => (db().ingredients || []).slice().sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+  // "20× Deeg" (eenheid stuks) of "5 kg Mozzarella" — zelfde als _ing_text in schema.sql
+  L.ingText = (qty, ing) => !ing ? `${U.num(qty)}× ?` : (!ing.unit || ing.unit === 'stuks') ? `${U.num(qty)}× ${ing.name}` : `${U.num(qty)} ${ing.unit} ${ing.name}`;
+  L.recipeText = recipe => (recipe || []).map(x => L.ingText(x.qty, L.ingredient(x.ingredientId))).join(', ');
+  // wat een invoerregel verbruikte: het recept van toen (momentopname), anders het huidige recept
+  L.itemRecipe = i => i.recipe || (L.product(i.productId) || {}).recipe || [];
+  // verbruik per ingrediënt in een periode: { ingredientId: hoeveelheid }
+  L.usage = (from, to) => {
+    const r = {};
+    for (const e of L.entries({ from, to })) for (const i of e.items) for (const x of L.itemRecipe(i)) r[x.ingredientId] = r2((r[x.ingredientId] || 0) + i.qty * x.qty);
+    return r;
+  };
+  // hoeveel stuks kan je nog maken met de ingrediënten in de zaak (null = geen recept) + welk ingrediënt het eerst op is
+  L.canMake = p => {
+    const rec = (p.recipe || []).map(x => ({ ...x, ing: L.ingredient(x.ingredientId) })).filter(x => x.ing && x.qty > 0);
+    if (!rec.length) return null;
+    let n = Infinity, by = null;
+    rec.forEach(x => { const k = Math.floor(x.ing.stock / x.qty + 1e-9); if (k < n) { n = k; by = x.ing; } });
+    return { n, by };
+  };
+  // bijkopen = op, of onder het minimum
+  L.ingLow = i => i.stock <= 0 || i.stock < i.min;
+  L.ingTone = i => i.stock <= 0 ? 'red' : i.stock < i.min ? 'gold' : 'green';
+  // per ingrediënt: verbruik van de laatste 7 dagen, hoeveel dagen het nog volstaat, wat je best bijkoopt (tot minimum + 1 week verbruik)
+  L.ingInfo = () => {
+    const use = L.usage(L.lastDays(7).from, null);
+    const prods = db().products || [];
+    return L.ingredients().map(i => {
+      const used = use[i.id] || 0, perDay = used / 7;
+      return {
+        ...i, used, low: L.ingLow(i),
+        daysLeft: perDay > 0 ? i.stock / perDay : null,
+        buy: Math.max(0, Math.ceil(i.min + used - i.stock)),
+        usedBy: prods.filter(p => (p.recipe || []).some(x => x.ingredientId === i.id))
+      };
+    });
+  };
+
   L.undoMs = e => db().settings.undoMinutes * 60000 - (Date.now() - e.ts);
   L.canDelete = (e, me) => !!me && !e.payoutId && (App.store.can('beheer') || (e.memberId === me.id && L.undoMs(e) > 0));
 

@@ -24,7 +24,8 @@ m7/m8 shopmedewerker, m9–m14 kok). Geen leeftijden in de demodata: de repo is 
 - `App.store` — de enige plek die schrijft. Beide stores hebben **exact dezelfde methodes**: init (async in supabase),
   subscribe, me, can, member, product, login, loginDiscord, logout, logProduction, deleteEntry, setPriority, setStock,
   setAnnouncement, saveProduct, setProductActive, deleteProduct, payout, payoutAll, saveMember, setMemberActive,
-  saveSettings, testDiscord, addAbsence, reviewAbsence, deleteAbsence, addWarn, deleteWarn, exportJson (+ demo: resetDemo; supabase: auth, setupOwner, recheck).
+  saveSettings, testDiscord, addAbsence, reviewAbsence, deleteAbsence, addWarn, deleteWarn,
+  saveIngredient, setIngredientStock, buyIngredients, deleteIngredient, saveRecipe, exportJson (+ demo: resetDemo; supabase: auth, setupOwner, recheck).
 - Supabase: elke actie = één `fn_*` database-functie die zelf rechten controleert en de logregel schrijft. Foutcodes
   (`raise exception 'GEEN_RECHT'`) = de sleutels van `App.ERR`. Lezen via RLS (enkel actieve leden), live via Realtime.
 - `ui/components.js` (`App.C`) — badges, kpi, modal, confirm, toast, grafiek. `App.run(fn, okMsg)` = store-actie met toast.
@@ -33,10 +34,15 @@ m7/m8 shopmedewerker, m9–m14 kok). Geen leeftijden in de demodata: de repo is 
 ## Datamodel (JS ↔ SQL in `supabase/schema.sql`)
 - `members` { id, name, discordId, role, active, joinedAt, note } — inloggen = Discord-ID uit `auth.identities` matcht `discord_id`.
   `discordId` mag leeg zijn (persoon staat al in de lijst, kan nog niet inloggen). Het echte team: `supabase/team.sql`.
-- `products` { id, name, cat, desc, price (verkoop), pay (uitbetaling per stuk), priority, stock, target (niet meer gebruikt in de UI), active, adult, order }
+- `products` { id, name, cat, desc, price (verkoop), pay (uitbetaling per stuk), priority, stock, target (niet meer gebruikt in de UI), active, adult, order, recipe }
 - `entries` { id, memberId, ts, items: [{ productId, name, qty, pay }], note, payoutId } — `name` en `pay` zijn een
   momentopname (jsonb), zodat prijswijzigingen oude invoer niet veranderen.
 - `payouts` { id, memberId, ts, qty, amount, entryIds, byId }
+- Inkopen (pagina `views/beheer-inkopen.js`, recht `beheer`): `ingredients` { id, name, unit, stock, min (SQL `min_stock`), order } en
+  `products.recipe` = [{ ingredientId, qty }] per gemaakt stuk. `logProduction` trekt aantal × recept af (nooit onder 0) en bewaart het recept
+  als momentopname in het item (`items[].recipe`), `deleteEntry` zet het terug. Boodschappenlijst = op of onder `min` (`L.ingInfo`, `L.canMake`).
+  Hoeveelheden mogen 2 cijfers na de komma hebben (`_amount_ok`). Logtype `inkoop` → #beheer-logs. Live: `supabase/update-inkopen.sql`.
+- `supabase/reset.sql` = alles leegmaken (invoer, uitbetalingen, logs, afwezigheden, warns, productvoorraad); personeel, producten, recepten en instellingen blijven.
 - `logs` { id, ts, type, actorId, text (Discord-markdown met **vet**), data } — type → kanaal via `App.LOG_TYPES`.
   Een trigger (`_log_to_discord` → `_discord_send`, pg_net) post elke nieuwe logregel via de bot naar dat kanaal
   (Discord REST `POST /channels/{id}/messages`, `Authorization: Bot …`; geen gateway/hosting nodig).

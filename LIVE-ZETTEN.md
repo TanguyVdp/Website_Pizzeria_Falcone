@@ -102,3 +102,9 @@ De bot staat in de ledenlijst als *offline*. Dat is normaal: hij post enkel beri
 - **De demo blijft bestaan.** Lokaal openen (dubbelklik op `index.html`) of `…/?demo` toont nog altijd de preview met nepdata. Die raakt de echte database nooit.
 - **Het gratis Supabase-project pauzeert** na ± 7 dagen zonder gebruik. Je zet het terug aan met één klik in het dashboard, en de data blijft bewaard.
 - **Back-up:** bij **Instellingen** → **Gegevens downloaden (JSON)**.
+- **Inkopen** (Beheer → Inkopen, vanaf manager): draai één keer `supabase/update-inkopen.sql` in de SQL Editor.
+  Voeg daarna je ingrediënten toe (met wat er nu in de zaak is) en geef elk product een recept.
+  Vanaf dan gaat elke productie-invoer automatisch van de ingrediënten af.
+- **Alles leegmaken** (opnieuw beginnen): draai `supabase/reset.sql` in de SQL Editor. Dat wist alle invoer, uitbetalingen,
+  logs, afwezigheden en warns. Het personeel, de producten en prijzen, de recepten en de instellingen blijven staan.
+  Dit kan je niet ongedaan maken: download eerst een back-up als je twijfelt.

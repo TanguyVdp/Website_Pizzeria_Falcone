@@ -32,6 +32,7 @@
     { group: 'Beheer', items: [
       { id: 'beheer/prioriteiten', label: 'Prioriteiten & voorraad', icon: 'flag', perm: 'beheer', tab: 'Beheer' },
       { id: 'beheer/producten', label: 'Producten & prijzen', icon: 'tag', perm: 'beheer' },
+      { id: 'beheer/inkopen', label: 'Inkopen', icon: 'cart', perm: 'beheer', count: () => { const n = App.L.ingInfo().filter(i => i.low).length; return n ? String(n) : ''; } },
       { id: 'beheer/uitbetalingen', label: 'Uitbetalingen', icon: 'wallet', perm: 'beheer', count: () => { const s = L.openTotal(); return s.amount ? U.eur(s.amount) : ''; } },
       { id: 'beheer/productie', label: 'Alle productie', icon: 'list', perm: 'beheer' },
       { id: 'beheer/personeel', label: 'Personeel', icon: 'users', perm: 'personeel', count: () => String(store.db.members.filter(m => m.active).length) },

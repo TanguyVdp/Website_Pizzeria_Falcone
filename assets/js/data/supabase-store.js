@@ -17,6 +17,14 @@
   const CHANNELS = App.DISCORD_CHANNELS.map(c => c.id);
   const ROLES = App.DISCORD_ROLES.map(r => r.id);
   const listeners = new Set();
+  // hoeveelheid uit een invoerveld (komma mag); leeg → empty, onzin → fout ONGELDIGE_HOEVEELHEID (de rest controleert de database)
+  const amount = (v, empty) => {
+    const x = String(v ?? '').trim().replace(',', '.');
+    if (x === '') return empty;
+    const n = Number(x);
+    if (!Number.isFinite(n)) throw new Error('ONGELDIGE_HOEVEELHEID');
+    return n;
+  };
   const t = v => (v ? Date.parse(v) : null);
   const num = v => (v == null ? 0 : Number(v));
   let hasWeekGoal = true, hasRules = true;
@@ -24,7 +32,7 @@
   // status: 'anon' (niet ingelogd) | 'setup' (nog niemand in de lijst) | 'unlinked' | 'inactive' | 'member'
   const auth = { status: 'anon', discordId: null, memberId: null, discordName: null };
   const empty = () => ({
-    members: [], products: [], entries: [], payouts: [], logs: [], absences: [], warns: [],
+    members: [], products: [], entries: [], payouts: [], logs: [], absences: [], warns: [], ingredients: [], noIngredients: false,
     settings: { name: 'Pizzeria Falcone', tagline: '', undoMinutes: 15, gvlvPrice: 200, weekGoal: App.RULES.WEEK_GOAL, announcement: null, discord: { bot: false, botId: '', channels: Object.fromEntries(CHANNELS.map(c => [c, ''])), status: {}, guildId: '', roles: Object.fromEntries(ROLES.map(r => [r, ''])), roleStatus: {} } }
   });
   let db = empty();
@@ -61,11 +69,14 @@
   const mapMember = m => ({ id: m.id, name: m.name, discordId: m.discord_id || '', role: m.role, active: m.active, joinedAt: t(m.joined_at), note: m.note || '' });
   const mapProduct = p => ({
     id: p.id, name: p.name, cat: p.cat, desc: p.description || '', price: num(p.price), pay: num(p.pay),
-    priority: p.priority, stock: p.stock, target: p.target, active: p.active, adult: p.adult, order: p.sort_order
+    priority: p.priority, stock: p.stock, target: p.target, active: p.active, adult: p.adult, order: p.sort_order,
+    recipe: mapRecipe(p.recipe)
   });
+  const mapRecipe = r => (Array.isArray(r) ? r : []).map(x => ({ ingredientId: x.ingredientId, qty: num(x.qty) }));
+  const mapIngredient = i => ({ id: i.id, name: i.name, unit: i.unit || 'stuks', stock: num(i.stock), min: num(i.min_stock), order: i.sort_order });
   const mapEntry = e => ({
     id: e.id, memberId: e.member_id, ts: t(e.ts), note: e.note || '', payoutId: e.payout_id,
-    items: (e.items || []).map(i => ({ productId: i.productId, name: i.name, qty: num(i.qty), pay: num(i.pay) }))
+    items: (e.items || []).map(i => ({ productId: i.productId, name: i.name, qty: num(i.qty), pay: num(i.pay), ...(i.recipe ? { recipe: mapRecipe(i.recipe) } : {}) }))
   });
   const mapPayout = p => ({ id: p.id, memberId: p.member_id, ts: t(p.ts), qty: p.qty, amount: num(p.amount), entryIds: p.entry_ids || [], byId: p.by_id });
   const mapAbsence = a => ({
@@ -85,6 +96,11 @@
     absences: async () => { try { db.absences = (await all('absences', 'date_from')).map(mapAbsence); } catch (e) { db.absences = []; } },
     // enkel je eigen warns, of alles met recht "personeel" (dat regelt de database zelf)
     warns: async () => { try { db.warns = (await all('warns', 'created_at')).map(mapWarn); } catch (e) { db.warns = []; } },
+    // Inkopen: bestaat de tabel nog niet (update-inkopen.sql nog niet gedraaid), dan toont de pagina dat
+    ingredients: async () => {
+      try { db.ingredients = (await all('ingredients', 'sort_order')).map(mapIngredient); db.noIngredients = false; }
+      catch (e) { db.ingredients = []; db.noIngredients = true; }
+    },
     settings: async () => {
       const { data, error } = await sb.from('settings').select('*').eq('id', true).maybeSingle();
       if (error) throw new Error(errCode(error));
@@ -115,8 +131,8 @@
   const ALL = Object.keys(LOADERS);
   // welke tabellen moeten opnieuw geladen worden na een actie
   const AFTER = {
-    fn_log_production: ['entries', 'products', 'logs'],
-    fn_delete_entry: ['entries', 'products', 'logs'],
+    fn_log_production: ['entries', 'products', 'logs', 'ingredients'],
+    fn_delete_entry: ['entries', 'products', 'logs', 'ingredients'],
     fn_set_priority: ['products', 'logs'],
     fn_set_stock: ['products', 'logs'],
     fn_set_announcement: ['settings', 'logs'],
@@ -134,6 +150,11 @@
     fn_delete_absence: ['absences', 'logs'],
     fn_add_warn: ['warns', 'members', 'logs', 'settings'],
     fn_delete_warn: ['warns', 'logs', 'settings'],
+    fn_save_ingredient: ['ingredients', 'logs'],
+    fn_set_ingredient_stock: ['ingredients', 'logs'],
+    fn_buy_ingredients: ['ingredients', 'logs'],
+    fn_delete_ingredient: ['ingredients', 'products', 'logs'],
+    fn_save_recipe: ['products', 'logs'],
   };
 
   // Discord antwoordt pas na een paar seconden: daarna de status opnieuw ophalen
@@ -167,7 +188,7 @@
 
   /* ---------- live: wijzigingen van collega's ---------- */
   let channel = null, dirty = new Set(), timer = null;
-  const TABLE_LOADER = { members: 'members', products: 'products', entries: 'entries', payouts: 'payouts', logs: 'logs', settings: 'settings', absences: 'absences', warns: 'warns' };
+  const TABLE_LOADER = { members: 'members', products: 'products', entries: 'entries', payouts: 'payouts', logs: 'logs', settings: 'settings', absences: 'absences', warns: 'warns', ingredients: 'ingredients' };
   function startRealtime() {
     if (channel) return;
     channel = sb.channel('falcone-live');
@@ -303,6 +324,41 @@
     addWarn: ({ memberId, reason }) => act('fn_add_warn', { p_member: memberId || null, p_reason: reason || '' })
       .then(r => (r ? { ...mapWarn(r.warn), active: r.active, fired: !!r.fired } : null)),
     deleteWarn: id => act('fn_delete_warn', { p_id: id }),
+
+    /* --- inkopen: ingrediënten & recepten --- */
+    async saveIngredient(data) {
+      const row = await act('fn_save_ingredient', {
+        p_id: data.id || null, p_name: data.name, p_unit: data.unit || '',
+        p_min: amount(data.min, 0), p_stock: data.id ? null : amount(data.stock, 0)
+      });
+      return row ? mapIngredient(row) : null;
+    },
+    async setIngredientStock(id, stock) {
+      const s = amount(stock, null);
+      if (s == null) throw new Error('ONGELDIGE_HOEVEELHEID');
+      return act('fn_set_ingredient_stock', { p_id: id, p_stock: s });
+    },
+    async buyIngredients(items) {
+      const clean = [];
+      for (const it of items || []) {
+        const t = String(it.qty ?? '').trim();
+        if (t === '' || Number(t.replace(',', '.')) === 0) continue;
+        clean.push({ ingredientId: it.ingredientId, qty: amount(t, null) });
+      }
+      if (!clean.length) throw new Error('GEEN_INKOOP');
+      return act('fn_buy_ingredients', { p_items: clean });
+    },
+    deleteIngredient: id => act('fn_delete_ingredient', { p_id: id }),
+    async saveRecipe(productId, recipe) {
+      const clean = [];
+      for (const r of recipe || []) {
+        if (!r.ingredientId) continue;
+        const q = amount(r.qty, null);
+        if (q == null) throw new Error('ONGELDIGE_HOEVEELHEID');
+        clean.push({ ingredientId: r.ingredientId, qty: q });
+      }
+      return act('fn_save_recipe', { p_product: productId, p_recipe: clean });
+    },
 
     async testDiscord() {
       const n = await act('fn_discord_test');

@@ -9,7 +9,7 @@
   const U = App.U;
   const KEY = App.CONFIG.STORAGE_KEY;
   const SKEY = KEY + '-sessie';
-  const VERSION = 13;
+  const VERSION = 14;
   const DAY = 864e5;
   const listeners = new Set();
   let db = null;
@@ -59,6 +59,41 @@
       ['vodka', 'Energy Vodka', 'bevande', 'alleen voor volwassenen', 60, 'stop', 52]
     ].map(([id, name, cat, desc, pay, priority, stock], i) => ({ id, name, cat, desc, price: 100, pay, priority, stock, target: 0, active: true, adult: id === 'vodka', order: i }));
     const P = id => products.find(p => p.id === id);
+
+    // ingrediënten (Beheer → Inkopen): [id, naam, eenheid, voorraad, minimum]
+    const ingredients = [
+      ['deeg', 'Pizzadeeg', 'stuks', 2400, 1000],
+      ['saus', 'Tomatensaus', 'liter', 95, 120],
+      ['mozza', 'Mozzarella', 'kg', 420, 150],
+      ['salami', 'Pikante salami', 'kg', 12, 25],
+      ['kip', 'Kip', 'kg', 70, 30],
+      ['groenten', 'Ui & paprika', 'kg', 40, 15],
+      ['kaasmix', 'Kaasmix (4 kazen)', 'kg', 0, 40],
+      ['lasagnevel', 'Lasagnevellen', 'dozen', 45, 20],
+      ['gehakt', 'Gehakt', 'kg', 75, 30],
+      ['chips', 'Tortillachips', 'zakken', 160, 60],
+      ['mascarpone', 'Mascarpone', 'kg', 55, 25],
+      ['koffie', 'Koffiebonen', 'kg', 6, 8],
+      ['melk', 'Melk', 'liter', 260, 100],
+      ['aardbei', 'Aardbeien', 'kg', 80, 30],
+      ['ijs', 'Vanille-ijs', 'liter', 120, 50],
+      ['vodka', 'Vodka', 'flessen', 0, 4],
+      ['energy', 'Energydrank', 'blikken', 36, 24]
+    ].map(([id, name, unit, stock, min], i) => ({ id, name, unit, stock, min, order: i }));
+    // recept = wat er per gemaakt stuk van de ingrediënten af gaat
+    const recipes = {
+      margherita: [['deeg', 1], ['saus', .1], ['mozza', .15]],
+      pepperoni: [['deeg', 1], ['saus', .1], ['mozza', .15], ['salami', .08]],
+      pollo: [['deeg', 1], ['saus', .1], ['mozza', .12], ['kip', .1], ['groenten', .05]],
+      quattro: [['deeg', 1], ['mozza', .1], ['kaasmix', .15]],
+      lasagne: [['lasagnevel', .1], ['gehakt', .15], ['saus', .15], ['mozza', .05]],
+      nachos: [['chips', .25], ['kaasmix', .05]],
+      tiramisu: [['mascarpone', .1], ['koffie', .01]],
+      cappuccino: [['koffie', .02], ['melk', .15]],
+      milkshake: [['aardbei', .1], ['ijs', .15], ['melk', .2]],
+      vodka: [['vodka', .1], ['energy', 1]]
+    };
+    products.forEach(p => { p.recipe = (recipes[p.id] || []).map(([ingredientId, qty]) => ({ ingredientId, qty })); });
 
     const entries = [], payouts = [], logs = [];
     const mk = (memberId, ts, items, note = '') => {
@@ -125,6 +160,8 @@
     extra(at(9, 19, 4), 'personeel', 'm1', '**Bob F.** voegde **Salih S.** toe als Kok');
     extra(at(5, 18, 12), 'personeel', 'm2', '**Lenny F.** wijzigde de rol van **Jeffry F.**: Leverancier → Manager');
     extra(at(3, 17, 40), 'product', 'm1', '**Bob F.** wijzigde **Quattro Formaggi**: uitbetaling € 30 → € 35');
+    extra(at(2, 16, 30), 'inkoop', 'm5', '**Ralph F.** kocht in: 1.500× Pizzadeeg, 250 kg Mozzarella, 80 liter Tomatensaus');
+    extra(at(1, 15, 10), 'inkoop', 'm3', '**Rico F.** zette de voorraad van **Kaasmix (4 kazen)** op 0 kg (was 6,5)');
     extra(at(1, 20, 5), 'voorraad', 'm3', "**Rico F.** zette de voorraad van **Nacho's** op 64 / 40");
     extra(at(0, 12, 2), 'prioriteit', 'm3', '**Rico F.** zette **Margherita** op **Urgent**');
     extra(at(0, 12, 3), 'prioriteit', 'm3', '**Rico F.** zette **Cappuccino** op **Urgent**');
@@ -181,7 +218,7 @@
           guildId: '', roles: Object.fromEntries(App.DISCORD_ROLES.map(r => [r.id, ''])), roleStatus: {}
         }
       },
-      members, products, entries, payouts, logs, absences, warns
+      members, products, entries, payouts, logs, absences, warns, ingredients
     };
   }
 
@@ -218,6 +255,21 @@
     try { const id = atob(tok.split('.')[0].replace(/-/g, '+').replace(/_/g, '/')); return /^\d{17,20}$/.test(id) ? id : ''; }
     catch (e) { return ''; }
   };
+  // hoeveelheid (voorraad, inkoop, recept): 0 … max, max. 2 cijfers na de komma, leeg = null
+  const amount = (v, min = 0, max = App.INKOPEN.MAX) => {
+    const t = String(v ?? '').trim().replace(',', '.');
+    if (t === '') return null;
+    const n = Number(t);
+    return Number.isFinite(n) && n >= min && n <= max && Math.abs(n * 100 - Math.round(n * 100)) < 1e-6 ? Math.round(n * 100) / 100 : null;
+  };
+  const r2 = n => Math.round(n * 100) / 100;
+  const ingredient = id => (db.ingredients || []).find(i => i.id === id);
+  const ingText = (q, i) => App.L.ingText(q, i);
+  // invoerregel → ingrediënten eraf (sign -1) of er weer bij (sign 1, bij verwijderen). Nooit onder 0.
+  const useIngredients = (item, sign) => (item.recipe || []).forEach(x => {
+    const i = ingredient(x.ingredientId);
+    if (i) i.stock = Math.max(0, r2(i.stock + sign * item.qty * x.qty));
+  });
   const money = v => { const n = Number(String(v).replace(',', '.')); return Number.isFinite(n) && n >= 0 && n <= 1e7 ? Math.round(n * 100) / 100 : null; };
   const cleanName = v => String(v || '').trim().replace(/\s+/g, ' ');
   // preview: doet alsof de bot de warn-rollen gaf (live: _warn_roles_sync in schema.sql)
@@ -268,12 +320,14 @@
         const p = product(it.productId);
         if (!p || !p.active) fail('NIET_GEVONDEN');
         if (p.priority === 'stop') fail('NIET_MAKEN');
-        clean.push({ productId: p.id, name: p.name, qty: q, pay: p.pay });
+        const line = { productId: p.id, name: p.name, qty: q, pay: p.pay };
+        if ((p.recipe || []).length) line.recipe = p.recipe.map(x => ({ ingredientId: x.ingredientId, qty: x.qty }));
+        clean.push(line);
       }
       if (!clean.length) fail('LEEG');
       const e = { id: U.uid(), memberId: m.id, ts: Date.now(), items: clean, note: String(note || '').trim().slice(0, 200), payoutId: null };
       db.entries.push(e);
-      clean.forEach(i => { product(i.productId).stock += i.qty; });
+      clean.forEach(i => { product(i.productId).stock += i.qty; useIngredients(i, -1); });
       const qty = clean.reduce((a, i) => a + i.qty, 0), amount = clean.reduce((a, i) => a + i.qty * i.pay, 0);
       log('productie', `**${m.name}** registreerde ${App.L.itemsText(clean)}`, { qty, amount, note: e.note });
       emit();
@@ -291,7 +345,7 @@
         if (App.L.undoMs(e) <= 0) fail('TE_LAAT');
       }
       db.entries = db.entries.filter(x => x !== e);
-      e.items.forEach(i => { const p = product(i.productId); if (p) p.stock = Math.max(0, p.stock - i.qty); });
+      e.items.forEach(i => { const p = product(i.productId); if (p) p.stock = Math.max(0, p.stock - i.qty); useIngredients(i, 1); });
       const who = e.memberId === m.id ? 'eigen invoer' : `invoer van **${(member(e.memberId) || {}).name || 'onbekend'}**`;
       log('verwijderd', `**${m.name}** verwijderde ${who}: ${App.L.itemsText(e.items)}`);
       emit();
@@ -356,7 +410,7 @@
         emit();
         return p;
       }
-      const p = { id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + U.uid().slice(0, 4), ...fields, stock: 0, priority: 'normaal', active: true, order: db.products.length };
+      const p = { id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + U.uid().slice(0, 4), ...fields, stock: 0, recipe: [], priority: 'normaal', active: true, order: db.products.length };
       db.products.push(p);
       log('product', `**${m.name}** voegde **${name}** toe (${eur(price)} · ${eur(pay)} per stuk)`, { productId: p.id });
       emit();
@@ -595,6 +649,104 @@
       db.warns = db.warns.filter(x => x !== w);
       log('warn', `**${m.name}** trok een warn van **${t ? t.name : 'onbekend'}** in`, { memberId: w.memberId, reason: w.reason, status: 'ingetrokken' });
       syncRoles();
+      emit();
+    },
+
+    /* --- inkopen: ingrediënten & recepten (zelfde regels als fn_save_ingredient, fn_set_ingredient_stock, fn_buy_ingredients, fn_delete_ingredient, fn_save_recipe) --- */
+    async saveIngredient(data) {
+      const m = need('beheer');
+      await latency();
+      const name = cleanName(data.name);
+      if (name.length < 2 || name.length > 40) fail('ONGELDIGE_NAAM');
+      if (db.ingredients.some(i => i.id !== data.id && i.name.toLowerCase() === name.toLowerCase())) fail('INGREDIENT_BESTAAT_AL');
+      const unit = cleanName(data.unit).toLowerCase().slice(0, 20) || 'stuks';
+      const min = String(data.min ?? '').trim() === '' ? 0 : amount(data.min);
+      if (min == null) fail('ONGELDIGE_HOEVEELHEID');
+      if (data.id) {
+        const i = ingredient(data.id);
+        if (!i) fail('NIET_GEVONDEN');
+        const changes = [];
+        if (i.name !== name) changes.push(`naam "${i.name}" → "${name}"`);
+        if (i.unit !== unit) changes.push(`eenheid ${i.unit} → ${unit}`);
+        if (i.min !== min) changes.push(`minimum ${U.num(i.min)} → ${U.num(min)}`);
+        if (!changes.length) return i;
+        Object.assign(i, { name, unit, min });
+        log('inkoop', `**${m.name}** wijzigde ingrediënt **${name}**: ${changes.join(', ')}`, { ingredientId: i.id });
+        emit();
+        return i;
+      }
+      const stock = String(data.stock ?? '').trim() === '' ? 0 : amount(data.stock);
+      if (stock == null) fail('ONGELDIGE_HOEVEELHEID');
+      const i = { id: 'i' + U.uid().slice(0, 8), name, unit, stock, min, order: db.ingredients.length };
+      db.ingredients.push(i);
+      log('inkoop', `**${m.name}** voegde ingrediënt **${name}** toe (voorraad ${U.num(stock)} ${unit})`, { ingredientId: i.id });
+      emit();
+      return i;
+    },
+    // tellen / corrigeren: de voorraad op een vast getal zetten
+    async setIngredientStock(id, stock) {
+      const m = need('beheer');
+      const i = ingredient(id);
+      if (!i) fail('NIET_GEVONDEN');
+      const s = amount(stock);
+      if (s == null) fail('ONGELDIGE_HOEVEELHEID');
+      if (s === i.stock) return;
+      const old = i.stock;
+      i.stock = s;
+      log('inkoop', `**${m.name}** zette de voorraad van **${i.name}** op ${U.num(s)} ${i.unit} (was ${U.num(old)})`, { ingredientId: id, stock: s, old });
+      emit();
+    },
+    // inkoop: items = [{ ingredientId, qty }] → telt op bij de voorraad
+    async buyIngredients(items) {
+      const m = need('beheer');
+      await latency();
+      const clean = [];
+      for (const it of items || []) {
+        if (String(it.qty ?? '').trim() === '' || Number(String(it.qty).replace(',', '.')) === 0) continue;
+        const q = amount(it.qty, 0.01);
+        if (q == null) fail('ONGELDIGE_HOEVEELHEID');
+        const i = ingredient(it.ingredientId);
+        if (!i) fail('NIET_GEVONDEN');
+        clean.push({ i, q });
+      }
+      if (!clean.length) fail('GEEN_INKOOP');
+      clean.forEach(({ i, q }) => { i.stock = Math.min(App.INKOPEN.MAX, r2(i.stock + q)); });
+      log('inkoop', `**${m.name}** kocht in: ${clean.map(({ i, q }) => ingText(q, i)).join(', ')}`,
+        { items: clean.map(({ i, q }) => ({ ingredientId: i.id, qty: q })) });
+      emit();
+      return clean.length;
+    },
+    async deleteIngredient(id) {
+      const m = need('beheer');
+      await latency();
+      const i = ingredient(id);
+      if (!i) fail('NIET_GEVONDEN');
+      db.ingredients = db.ingredients.filter(x => x !== i);
+      db.products.forEach(p => { p.recipe = (p.recipe || []).filter(x => x.ingredientId !== id); });
+      log('inkoop', `**${m.name}** verwijderde ingrediënt **${i.name}**`, { ingredientId: id });
+      emit();
+    },
+    // recept = [{ ingredientId, qty }] per gemaakt stuk (dubbele ingrediënten worden samengeteld)
+    async saveRecipe(productId, recipe) {
+      const m = need('beheer');
+      await latency();
+      const p = product(productId);
+      if (!p) fail('NIET_GEVONDEN');
+      const clean = [];
+      for (const r of recipe || []) {
+        if (!r.ingredientId) continue;
+        const q = amount(r.qty, 0.01, 1000);
+        if (q == null) fail('ONGELDIGE_HOEVEELHEID');
+        if (!ingredient(r.ingredientId)) fail('NIET_GEVONDEN');
+        const same = clean.find(x => x.ingredientId === r.ingredientId);
+        if (same) same.qty = r2(same.qty + q); else clean.push({ ingredientId: r.ingredientId, qty: q });
+      }
+      if (clean.length > App.INKOPEN.MAX_RECIPE) fail('ONGELDIGE_INSTELLING');
+      if (JSON.stringify(clean) === JSON.stringify(p.recipe || [])) return;
+      p.recipe = clean;
+      log('inkoop', clean.length
+        ? `**${m.name}** paste het recept van **${p.name}** aan: ${clean.map(x => ingText(x.qty, ingredient(x.ingredientId))).join(', ')}`
+        : `**${m.name}** wiste het recept van **${p.name}**`, { productId });
       emit();
     },
 

@@ -77,7 +77,8 @@ App.LOG_TYPES = {
   personeel:   { label: 'Personeel',      icon: 'users',  tone: 'muted', channel: 'beheer-logs' },
   instelling:  { label: 'Instellingen',   icon: 'gear',   tone: 'muted', channel: 'beheer-logs' },
   afwezigheid: { label: 'Afwezigheid',    icon: 'calendar', tone: 'blurple', channel: 'afwezigheid' },
-  warn:        { label: 'Warn',           icon: 'alert',  tone: 'red',   channel: 'warns' }
+  warn:        { label: 'Warn',           icon: 'alert',  tone: 'red',   channel: 'warns' },
+  inkoop:      { label: 'Inkopen',        icon: 'cart',   tone: 'gold',  channel: 'beheer-logs' }
 };
 
 // Discord-kanalen die de eigenaar koppelt bij Instellingen (kanaal-ID). ⚠️ zelfde lijst in schema.sql (discord_channels)
@@ -156,6 +157,14 @@ App.ABSENCE = {
   }
 };
 
+// Inkopen (Beheer → Inkopen): ingrediënten met hun voorraad + per product een recept.
+// Elke productie-invoer trekt (aantal × recept) af van de ingrediënten. ⚠️ zelfde regels in schema.sql (fn_*_ingredient, fn_save_recipe)
+App.INKOPEN = {
+  MAX: 1000000,       // max voorraad / inkoop per ingrediënt
+  MAX_RECIPE: 20,     // max ingrediënten per recept
+  UNITS: ['stuks', 'kg', 'gram', 'liter', 'zakken', 'dozen', 'flessen', 'blikken']
+};
+
 // Warns: enkel wie personeel beheert geeft warns; je ziet je eigen warns, de leiding ziet alles.
 // Een warn vervalt na DAYS dagen. 1 actieve warn = rol "Warn 1", 2 = "Warn 2", de 3de = ontslagen (op inactief).
 // ⚠️ zelfde regels in schema.sql (fn_add_warn, _warn_roles_sync)
@@ -178,6 +187,9 @@ App.ERR = {
   ONGELDIGE_PRIJS: 'Voer een geldige prijs in (0 of meer).',
   ONGELDIGE_NAAM: 'Geef een geldige naam op.',
   NAAM_BESTAAT_AL: 'Er bestaat al een product met die naam.',
+  INGREDIENT_BESTAAT_AL: 'Er bestaat al een ingrediënt met die naam.',
+  ONGELDIGE_HOEVEELHEID: 'Voer een geldige hoeveelheid in (0 of meer, max. 2 cijfers na de komma).',
+  GEEN_INKOOP: 'Vul bij minstens één ingrediënt in hoeveel je kocht.',
   ONGELDIG_DISCORD_ID: 'Dat is geen geldig Discord-ID (enkel cijfers, 17 à 20 lang).',
   DISCORD_AL_GEBRUIKT: 'Dat Discord-ID is al gekoppeld aan iemand anders.',
   NIET_GEVONDEN: 'Niet (meer) gevonden.',
