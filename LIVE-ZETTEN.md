@@ -77,14 +77,14 @@ De logs worden gepost door je eigen bot **Pizzeria Falcone**. Je gebruikt daarvo
 3. Klik op **Bot uitnodigen**, kies je server en klik **Autoriseren**.
 4. Maak in Discord de kanalen die je wil gebruiken:
    - logs: `#productie-logs`, `#uitbetalingen`, `#prioriteiten`, `#beheer-logs`;
-   - team: `#warns` (elke warn, met een ping naar die persoon), `#afwezigheid` (elke melding + of ze goedgekeurd is) `#ledenlijst` (één bericht met het hele team, dat de bot zelf bijwerkt) `#weekdoel` (elke week één bericht met wie het weekdoel haalde; het weekdoel zelf stel je in bij Instellingen → Algemeen) `#overzicht` (elke week één bericht met hoeveel er al gemaakt is, elke minuut bijgewerkt) en `#regels` (de huisregels met de banner, bijgewerkt als je ze aanpast).
+   - team: `#warns` (elke warn, met een ping naar die persoon), `#afwezigheid` (elke melding + of ze goedgekeurd is) `#ledenlijst` (één bericht met het hele team, dat de bot zelf bijwerkt) `#weekdoel` (elke week één bericht met wie het weekdoel haalde; het weekdoel zelf stel je in bij Instellingen → Algemeen) `#overzicht` (elke week één bericht met hoeveel er al gemaakt is, elke minuut bijgewerkt), `#openstaand` (één bericht met wie nog geld moet krijgen, bijgewerkt bij elke invoer en uitbetaling) en `#regels` (de huisregels met de banner, bijgewerkt als je ze aanpast).
    - `#prioriteiten` en `#warns` zijn optioneel: laat je ze leeg, dan komen die logs in `#beheer-logs`.
    - Zet `#warns` best enkel zichtbaar voor de leiding (warns zijn privé: in het portaal ziet iedereen enkel zijn eigen warns).
    - **Warn-rollen** (Warn 1 / Warn 2): vul onder *Warn-rollen* het Server-ID in (rechtsklik op je server → Server-ID kopiëren)
      en het rol-ID van Warn 1 en Warn 2 (Serverinstellingen → Rollen → rechtsklik op de rol → Rol-ID kopiëren).
      De bot heeft daarvoor **Rollen beheren** nodig, en in Serverinstellingen → Rollen moet de rol van de bot **boven** Warn 1 en Warn 2 staan.
      Was de bot al uitgenodigd? Zet dan bij de rol van de bot het recht *Rollen beheren* aan (of nodig hem opnieuw uit via de knop).
-   - Zet `#ledenlijst`, `#weekdoel`, `#overzicht` en `#regels` best op *alleen lezen* voor iedereen behalve de bot.
+   - Zet `#ledenlijst`, `#weekdoel`, `#overzicht`, `#openstaand` en `#regels` best op *alleen lezen* voor iedereen behalve de bot.
    - Zet **Ontwikkelaarsmodus** aan: Instellingen → Geavanceerd.
    - Rechtsklik op elk kanaal → **Kanaal-ID kopiëren** en plak het ID op de site.
 5. Klik **Opslaan** en daarna **Testbericht**.

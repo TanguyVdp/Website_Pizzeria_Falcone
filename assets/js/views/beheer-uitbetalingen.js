@@ -74,9 +74,13 @@
                 <td class="ink2">${U.esc(L.memberName(p.byId))}</td>
               </tr>`).join('')}</tbody>
           </table></div>` : C.empty('wallet', 'Nog geen uitbetalingen', '')}
-        </div>`;
+        </div>
+        ${C.dcChannel('openstaand', { cls: 'mt',
+          ok: 'Eén bericht met wie nog geld moet krijgen en hoeveel. De bot werkt het bij na elke uitbetaling en binnen de minuut na nieuwe invoer.',
+          missing: 'Dan zet de bot daar één bericht met wie nog geld moet krijgen, en houdt het zelf bij.' })}`;
     },
     mount(el) {
+      C.mountDcChannel(el);
       el.addEventListener('click', async e => {
         const pay = e.target.closest('[data-pay]') || e.target.closest('[data-detail]');
         if (pay) {

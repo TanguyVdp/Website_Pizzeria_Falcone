@@ -58,6 +58,9 @@ m7/m8 shopmedewerker, m9–m14 kok). Geen leeftijden in de demodata: de repo is 
   bij komt die het doel haalde (trigger op entries + pg_cron elk kwartier); nieuwe week → oud bericht verwijderd, nieuw bericht (`_week_msg_cleanup` ruimt achtergebleven oude weekberichten van de bot op).
   `#overzicht` = idem met hoeveel er die week gemaakt is (`_overzicht_text`, pg_cron elke minuut, enkel PATCH als de tekst veranderde).
   Beide via `_week_msg_sync(kanaal)` / `_week_msg_text`; `_week_msg_body` = embed met banner `assets/img/<kanaal>-banner.png` + embed met de tekst. Kanaal-ID ook instelbaar vanop de pagina zelf: `C.dcChannel(kanaal)` + `C.mountDcChannel(el)`.
+- `#openstaand` = één bericht met wie nog geld moet krijgen (per persoon het niet-uitbetaalde bedrag, hoogste eerst): `_openstaand_text()` /
+  `_openstaand_sync()` via `http` (PATCH, enkel als het veranderde). Meteen na een uitbetaling (trigger op `entries.payout_id`), nieuwe invoer via pg_cron elke minuut.
+  Kanaal ook instelbaar vanop de pagina Uitbetalingen.
 - Huisregels: pagina `views/regels.js` (groep Team). Tekst = `settings.rules` (SQL `rules`, `rules_ts`, `rules_by`), leeg = `App.HOUSE_RULES.DEFAULT`.
   Opmaak: `## 1. Titel` = blok, `- ` = regel, `**vet**`. Enkel recht `instellingen` bewerkt (via `saveSettings({ rules })`).
   Discord `#regels` = één bericht met embeds (banner + één per blok) via `_regels_sync()` / `_regels_body()`; standaardtekst ook in SQL (`_rules_default`).
