@@ -27,7 +27,7 @@
   };
   const t = v => (v ? Date.parse(v) : null);
   const num = v => (v == null ? 0 : Number(v));
-  let hasWeekGoal = true, hasRules = true;
+  let hasWeekGoal = true, hasRules = true, hasDelivery = true;
 
   // status: 'anon' (niet ingelogd) | 'setup' (nog niemand in de lijst) | 'unlinked' | 'inactive' | 'member'
   const auth = { status: 'anon', discordId: null, memberId: null, discordName: null };
@@ -75,7 +75,7 @@
   const mapRecipe = r => (Array.isArray(r) ? r : []).map(x => ({ ingredientId: x.ingredientId, qty: num(x.qty) }));
   const mapIngredient = i => ({ id: i.id, name: i.name, unit: i.unit || 'stuks', stock: num(i.stock), min: num(i.min_stock), order: i.sort_order });
   const mapEntry = e => ({
-    id: e.id, memberId: e.member_id, ts: t(e.ts), note: e.note || '', payoutId: e.payout_id,
+    id: e.id, memberId: e.member_id, ts: t(e.ts), note: e.note || '', payoutId: e.payout_id, kind: e.kind || 'productie',
     items: (e.items || []).map(i => ({ productId: i.productId, name: i.name, qty: num(i.qty), pay: num(i.pay), ...(i.recipe ? { recipe: mapRecipe(i.recipe) } : {}) }))
   });
   const mapPayout = p => ({ id: p.id, memberId: p.member_id, ts: t(p.ts), qty: p.qty, amount: num(p.amount), entryIds: p.entry_ids || [], byId: p.by_id });
@@ -114,10 +114,12 @@
       const s = data || {};
       hasWeekGoal = !data || 'week_goal' in data;   // ontbreekt = schema.sql nog niet opnieuw gedraaid
       hasRules = !data || 'rules' in data;
+      hasDelivery = !data || 'delivery_pay' in data;
       db.settings = {
         name: s.name || 'Pizzeria Falcone', tagline: s.tagline || '',
         undoMinutes: s.undo_minutes == null ? 15 : s.undo_minutes,
         weekGoal: s.week_goal == null ? App.RULES.WEEK_GOAL : s.week_goal,
+        deliveryPay: s.delivery_pay == null ? App.LEVERING.PAY : num(s.delivery_pay),
         rules: s.rules || null, rulesTs: t(s.rules_ts), rulesBy: s.rules_by || null,
         maintenance: !!s.maintenance, maintenanceText: s.maintenance_text || '', maintenanceTs: t(s.maintenance_ts), maintenanceBy: s.maintenance_by || null,
         announcement: s.announcement_text ? { text: s.announcement_text, ts: t(s.announcement_ts), byId: s.announcement_by } : null,
@@ -134,6 +136,7 @@
   const AFTER = {
     fn_log_production: ['entries', 'products', 'logs', 'ingredients'],
     fn_delete_entry: ['entries', 'products', 'logs', 'ingredients'],
+    fn_log_delivery: ['entries', 'products', 'logs'],
     fn_set_priority: ['products', 'logs'],
     fn_set_stock: ['products', 'logs'],
     fn_set_announcement: ['settings', 'logs'],
@@ -266,6 +269,13 @@
       return act('fn_log_production', { p_items: clean, p_note: note || '' });
     },
     deleteEntry: id => act('fn_delete_entry', { p_id: id }),
+    // levering: één product, zoveel stuks verkocht aan een NPC (bestaat de functie nog niet → update-leveringen.sql nog niet gedraaid)
+    async logDelivery(productId, qty, note) {
+      if (!hasDelivery) throw new Error('DB_VEROUDERD');
+      const q = Number(qty);
+      if (!Number.isInteger(q)) throw new Error('ONGELDIG_AANTAL');
+      return act('fn_log_delivery', { p_product: productId, p_qty: q, p_note: note || '' });
+    },
 
     /* --- prioriteiten & voorraad --- */
     setPriority: (productId, prio) => act('fn_set_priority', { p_product: productId, p_prio: prio }),
@@ -310,7 +320,8 @@
       // een oudere database slaat onbekende instellingen (bv. een nieuw kanaal) stil over → zeg dat dan duidelijk
       const st = db.settings, pd = patch.discord || {};
       const missed = Object.entries(pd.channels || {}).some(([k, v]) => String(v || '').trim() && st.discord.channels[k] !== String(v).trim())
-        || (patch.weekGoal !== undefined && !hasWeekGoal) || (patch.rules !== undefined && !hasRules);
+        || (patch.weekGoal !== undefined && !hasWeekGoal) || (patch.rules !== undefined && !hasRules)
+        || (patch.deliveryPay !== undefined && !hasDelivery);
       if (missed) throw new Error('DB_VEROUDERD');
       if (patch.discord) recheckDiscord();
     },

@@ -8,7 +8,7 @@
     render() {
       const db = store.db;
       const f = App.ui.prod;
-      const list = L.entries({ ...L.period(f.period), memberId: f.member || undefined, productId: f.product || undefined, status: f.status || undefined });
+      const list = L.entries({ kind: 'productie', ...L.period(f.period), memberId: f.member || undefined, productId: f.product || undefined, status: f.status || undefined });
       const s = L.sum(list);
       // als op product gefilterd: tel enkel dat product
       const focus = f.product ? (s.byProduct[f.product] || { qty: 0, amount: 0 }) : s;

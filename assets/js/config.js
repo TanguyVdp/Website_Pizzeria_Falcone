@@ -65,8 +65,16 @@ App.ROLES = [
 ];
 
 // Soorten logregels. Deze worden later 1-op-1 door de Discord-bot gepost (zie CLAUDE.md).
+// Leveringen: producten verkopen aan NPC's in de stad (pagina Leveringen). ⚠️ zelfde standaard als settings.delivery_pay in schema.sql
+App.LEVERING = {
+  PAY: 100,            // uitbetaling per verkocht product (aan te passen in Instellingen)
+  TAKE: 100,           // zoveel stuks neem je best mee voor je start (anders geen marker naar de NPC)
+  VIDEO: 'assets/video/levering-tutorial.mp4'
+};
+
 App.LOG_TYPES = {
   productie:   { label: 'Productie',      icon: 'pizza',  tone: 'green', channel: 'productie-logs' },
+  levering:    { label: 'Levering',       icon: 'truck',  tone: 'blurple', channel: 'leveringen-logs' },
   verwijderd:  { label: 'Verwijderd',     icon: 'trash',  tone: 'red',   channel: 'productie-logs' },
   uitbetaling: { label: 'Uitbetaling',    icon: 'euro',   tone: 'gold',  channel: 'uitbetalingen' },
   prioriteit:  { label: 'Prioriteit',     icon: 'flag',   tone: 'red',   channel: 'prioriteiten' },
@@ -85,6 +93,7 @@ App.DISCORD_CHANNELS = [
   { id: 'productie-logs', group: 'Logs', hint: 'Productie en verwijderde invoer' },
   { id: 'uitbetalingen',  group: 'Logs', hint: 'Elke uitbetaling' },
   { id: 'prioriteiten',   group: 'Logs', hint: 'Elke prioriteit die verandert (Urgent, Niet maken, …). Leeg = in #beheer-logs', fallback: 'beheer-logs' },
+  { id: 'leveringen-logs', group: 'Logs', hint: 'Elke levering (wie, welk product, hoeveel, te betalen). Leeg = in #productie-logs', fallback: 'productie-logs' },
   { id: 'beheer-logs',    group: 'Logs', hint: 'Voorraad, producten, personeel en instellingen' },
   { id: 'warns',          group: 'Team', hint: 'Elke warn (met een ping naar die persoon) en elke ingetrokken warn. Leeg = in #beheer-logs', fallback: 'beheer-logs' },
   { id: 'afwezigheid',    group: 'Team', hint: 'Elke afwezigheidsmelding, en of ze goedgekeurd is. Leeg = in #beheer-logs', fallback: 'beheer-logs' },
@@ -97,6 +106,7 @@ App.DISCORD_CHANNELS = [
   { id: 'loon',           group: 'Team', hint: 'Eén bericht met de banner en hoe het loon werkt: bedrag per gemaakt product, invoeren, uitbetaling en het weekminimum (bv. #loon-uitleg)' },
   { id: 'promo',          group: 'Team', hint: 'Eén bericht met hoe je de zaak promoot: in de stad met /ad2 (met het verhaal) en op Discord (bv. #ad-berichten)' },
   { id: 'outfit',         group: 'Team', hint: 'Eén bericht met de foto van de werkkleding, de outfitcode per functie en de afspraken (bv. #werkkleding)' },
+  { id: 'leveringen',     group: 'Team', hint: 'Eén bericht met de banner en hoe een levering werkt: starten aan de trap, de bestelbus, de marker en invullen op het portaal (bv. #leveringen)' },
   { id: 'links',          group: 'Team', hint: 'Eén bericht met de banner, de link naar het portaal en een korte uitleg hoe het werkt (bv. #belangrijke-links)' }
 ];
 

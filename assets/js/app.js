@@ -18,6 +18,7 @@
     { group: 'Keuken', items: [
       { id: 'overzicht', label: 'Overzicht', icon: 'home', tab: 'Overzicht' },
       { id: 'invoeren', label: 'Productie invoeren', icon: 'plus', tab: 'Invoeren' },
+      { id: 'leveringen', label: 'Leveringen', icon: 'truck' },
       { id: 'mijn', label: 'Mijn productie', icon: 'chart', tab: 'Mijn' },
       { id: 'menukaart', label: 'Menukaart', icon: 'book' }
     ] },

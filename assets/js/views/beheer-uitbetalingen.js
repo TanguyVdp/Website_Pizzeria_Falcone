@@ -7,7 +7,7 @@
     <div class="table-wrap" style="border:1px solid var(--line);border-radius:12px">
       <table class="tbl">
         <thead><tr><th>Product</th><th class="r">Stuks</th><th class="r">Bedrag</th></tr></thead>
-        <tbody>${s.products.map(p => `<tr><td>${U.esc(p.name)}</td><td class="r num">${U.num(p.qty)}</td><td class="r money">${U.eur(p.amount)}</td></tr>`).join('')}</tbody>
+        <tbody>${s.products.map(p => `<tr><td>${U.esc(p.name)}${C.levTag(p.kind === 'levering')}</td><td class="r num">${U.num(p.qty)}</td><td class="r money">${U.eur(p.amount)}</td></tr>`).join('')}</tbody>
         <tfoot><tr><td>Totaal</td><td class="r num">${U.num(s.qty)}</td><td class="r money red">${U.eur(s.amount)}</td></tr></tfoot>
       </table>
     </div>`;

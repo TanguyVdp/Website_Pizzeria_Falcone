@@ -9,7 +9,7 @@
   const U = App.U;
   const KEY = App.CONFIG.STORAGE_KEY;
   const SKEY = KEY + '-sessie';
-  const VERSION = 18;
+  const VERSION = 19;
   const DAY = 864e5;
   const listeners = new Set();
   let db = null;
@@ -133,6 +133,21 @@
       { productId: 'cappuccino', name: 'Cappuccino', qty: 15, pay: P('cappuccino').pay }
     ]);
 
+    // leveringen: verkocht aan een NPC in de stad, één product per levering, vaste uitbetaling per stuk
+    const lev = (memberId, ts, productId, qty) => {
+      const p = P(productId), m = members.find(x => x.id === memberId), pay = App.LEVERING.PAY;
+      entries.push({ id: U.uid(), memberId, ts, kind: 'levering', items: [{ productId: p.id, name: p.name, qty, pay }], note: '', payoutId: null });
+      logs.push({ id: U.uid(), ts, type: 'levering', actorId: memberId, text: `**${m.name}** leverde **${qty}× ${p.name}** aan een klant`, data: { qty, amount: qty * pay, productId: p.id } });
+    };
+    const sellers = ['m3', 'm5', 'm6', 'm9', 'm10', 'm11', 'm12'], sold = ['margherita', 'pepperoni', 'pollo', 'lasagne', 'cappuccino', 'milkshake'];
+    for (let d = 13; d >= 0; d--) {
+      if (rand() < .35) continue;
+      const ts = at(d, 15 + Math.floor(rand() * 7), Math.floor(rand() * 60));
+      if (ts > now - 20 * 60000) continue;
+      lev(pick(sellers), ts, pick(sold), 20 + Math.floor(rand() * 60));
+    }
+    lev('m9', now - 9 * 60000, 'pepperoni', 42);   // verse levering: "ongedaan maken" zichtbaar
+
     // vorige weken uitbetalen (elke zondagavond)
     const curWeek = U.startOfWeek(now).getTime();
     const groups = {};
@@ -203,6 +218,7 @@
         tagline: 'La Famiglia · Est. 1962 · Napoli',
         undoMinutes: App.RULES.UNDO_MINUTES,
         weekGoal: App.RULES.WEEK_GOAL,
+        deliveryPay: App.LEVERING.PAY,
         announcement: {
           text: 'Er komt vanavond een groot event aan de pier — we hebben véél Margherita en Cappuccino nodig. Energy Vodka even niet maken tot nieuwe voorraad binnen is. Grazie mille!',
           ts: at(0, 12, 8), byId: 'm1'
@@ -339,6 +355,23 @@
       return { ...e, qty, amount };
     },
 
+    // levering: één product, zoveel stuks verkocht aan een NPC. Uitbetaling = instelling deliveryPay per stuk, de stuks gaan uit de voorraad.
+    async logDelivery(productId, qty, note) {
+      const m = need();
+      await latency();
+      const q = int(qty, 1, App.RULES.MAX_QTY_PER_LINE);
+      if (q == null) fail('ONGELDIG_AANTAL');
+      const p = product(productId);
+      if (!p || !p.active) fail('NIET_GEVONDEN');
+      const pay = App.L.deliveryPay();
+      const e = { id: U.uid(), memberId: m.id, ts: Date.now(), kind: 'levering', items: [{ productId: p.id, name: p.name, qty: q, pay }], note: String(note || '').trim().slice(0, 200), payoutId: null };
+      db.entries.push(e);
+      p.stock = Math.max(0, p.stock - q);
+      log('levering', `**${m.name}** leverde **${q}× ${p.name}** aan een klant`, { qty: q, amount: q * pay, productId: p.id, note: e.note });
+      emit();
+      return { ...e, qty: q, amount: q * pay };
+    },
+
     async deleteEntry(id) {
       const m = need();
       await latency();
@@ -350,8 +383,15 @@
         if (App.L.undoMs(e) <= 0) fail('TE_LAAT');
       }
       db.entries = db.entries.filter(x => x !== e);
-      e.items.forEach(i => { const p = product(i.productId); if (p) p.stock = Math.max(0, p.stock - i.qty); useIngredients(i, 1); });
-      const who = e.memberId === m.id ? 'eigen invoer' : `invoer van **${(member(e.memberId) || {}).name || 'onbekend'}**`;
+      const lev = App.L.isDelivery(e);
+      // productie: stuks gaan weer uit de voorraad en de ingrediënten komen terug · levering: de stuks komen terug in de voorraad
+      e.items.forEach(i => {
+        const p = product(i.productId);
+        if (lev) { if (p) p.stock = Math.min(1000000, p.stock + i.qty); return; }
+        if (p) p.stock = Math.max(0, p.stock - i.qty); useIngredients(i, 1);
+      });
+      const what = lev ? 'levering' : 'invoer';
+      const who = e.memberId === m.id ? `eigen ${what}` : `${what} van **${(member(e.memberId) || {}).name || 'onbekend'}**`;
       log('verwijderd', `**${m.name}** verwijderde ${who}: ${App.L.itemsText(e.items)}`);
       emit();
     },
@@ -526,6 +566,7 @@
         rulesOnly = Object.keys(patch).length === 1;
       }
       if (patch.weekGoal !== undefined) { const w = int(patch.weekGoal, 0, 100000); if (w == null) fail('ONGELDIGE_INSTELLING'); st.weekGoal = w; }
+      if (patch.deliveryPay !== undefined) { const v = money(patch.deliveryPay); if (v == null || v > 1000000) fail('ONGELDIGE_PRIJS'); st.deliveryPay = v; }
       // discord: { token: '…' | '' (behouden) | null (loskoppelen), channels: { kanaal: id | '' } } — zelfde regels als fn_save_settings
       const changes = [], dc = st.discord, pd = patch.discord || {};
       if (pd.token === null) { if (dc.bot) changes.push('bot losgekoppeld'); dc.bot = false; dc.botId = ''; }

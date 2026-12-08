@@ -22,7 +22,7 @@ Rollen: enkel eigenaar, mede-eigenaar, manager en kok (leverancier/shopmedewerke
 - `assets/js/config.js` — alle bedrijfsregels: categorieën, prioriteiten, rollen + rechten, logtypes (+ Discord-kanaal), foutmeldingen.
 - `core/util.js` (`App.U`), `core/icons.js` (`App.icon`), `core/logic.js` (`App.L`, enkel lezen/rekenen op `App.store.db`).
 - `App.store` — de enige plek die schrijft. Beide stores hebben **exact dezelfde methodes**: init (async in supabase),
-  subscribe, me, can, member, product, login, loginDiscord, logout, logProduction, deleteEntry, setPriority, setStock,
+  subscribe, me, can, member, product, login, loginDiscord, logout, logProduction, logDelivery, deleteEntry, setPriority, setStock,
   setAnnouncement, saveProduct, setProductActive, deleteProduct, payout, payoutAll, saveMember, setMemberActive,
   saveSettings, testDiscord, addAbsence, reviewAbsence, deleteAbsence, addWarn, deleteWarn,
   saveIngredient, setIngredientStock, buyIngredients, deleteIngredient, saveRecipe, setMaintenance, exportJson (+ demo: resetDemo; supabase: auth, setupOwner, recheck).
@@ -82,10 +82,16 @@ Rollen: enkel eigenaar, mede-eigenaar, manager en kok (leverancier/shopmedewerke
   advertentiekanaal van de stad. Vaste tekst in `_promo_body()` (nieuw verhaal = functie aanpassen), `_promo_sync()` PATCHt als het veranderde. Live: `supabase/update-promo.sql`.
 - `#outfit` (Discord #werkkleding) = één bericht met `assets/img/werkkleding.png` (uit `Foto's/Werkkleding.png`), outfitcode per functie
   (Pizza_Werkn kok, Pizza_Mana manager, Pizza_Eig (mede-)eigenaar) en afspraken: `_outfit_body()` / `_outfit_sync()`. Codes staan ook in de huisregels (blok 2). Live: `supabase/update-outfit.sql`.
+- Leveringen (pagina `views/leveringen.js`, voor iedereen): producten verkopen aan NPCs in de stad, `settings.deliveryPay` (SQL `delivery_pay`, standaard
+  `App.LEVERING.PAY` = 100) per stuk. Een levering = gewone `entries`-rij met `kind: 'levering'` (productie = `'productie'`), zodat uitbetalen/openstaand
+  vanzelf werkt. `logDelivery(productId, qty, note)` / `fn_log_delivery` trekt de productvoorraad af, `deleteEntry` zet ze terug. Weekdoel, ranglijst,
+  grafieken en `#weekdoel`/`#overzicht` tellen enkel productie (`L.entries({ kind: 'productie' })`). Tutorial: `assets/video/levering-tutorial.mp4` + stills
+  `assets/img/levering/*.jpg`. Discord: logtype `levering` → `#leveringen-logs` (leeg = `#productie-logs`), `#leveringen` = één uitlegbericht
+  (`_leveringen_body()` / `_leveringen_sync()`). Live: `supabase/update-leveringen.sql`.
 - Huisregels: pagina `views/regels.js` (groep Team). Tekst = `settings.rules` (SQL `rules`, `rules_ts`, `rules_by`), leeg = `App.HOUSE_RULES.DEFAULT`.
   Opmaak: `## 1. Titel` = blok, `- ` = regel, `**vet**`. Enkel recht `instellingen` bewerkt (via `saveSettings({ rules })`).
   Discord `#regels` = één bericht met embeds (banner + één per blok) via `_regels_sync()` / `_regels_body()`; standaardtekst ook in SQL (`_rules_default`).
-- `settings` { name, tagline, undoMinutes, weekGoal (stuks/persoon/week, 0 = geen; SQL `week_goal`), announcement,
+- `settings` { name, tagline, undoMinutes, weekGoal (stuks/persoon/week, 0 = geen; SQL `week_goal`), deliveryPay, announcement,
   discord: { bot: bool, botId, channels: { kanaal: kanaal-ID | '' }, status: { kanaal: { code, error, ts } },
   guildId, roles: { 'warn-1': rol-ID | '' }, roleStatus: { rol: { code, error, ts } } } }
   (live gevuld door `fn_discord_status`; `status` = antwoord van Discord op het laatste bericht, uit `net._http_response`).

@@ -34,7 +34,12 @@
     { id: 'alles', label: 'Alles' }
   ];
 
-  L.entries = ({ memberId, from, to, productId, status } = {}) => db().entries.filter(e =>
+  // soort invoer: 'productie' (gemaakt) of 'levering' (verkocht aan een NPC). Oude invoer zonder soort = productie.
+  L.kind = e => e.kind || 'productie';
+  L.isDelivery = e => L.kind(e) === 'levering';
+  // kind leeg = alles (geld: openstaand, uitbetalingen), 'productie' = wat gemaakt is (weekdoel, grafieken, verbruik)
+  L.entries = ({ memberId, from, to, productId, status, kind } = {}) => db().entries.filter(e =>
+    (!kind || L.kind(e) === kind) &&
     (!memberId || e.memberId === memberId) &&
     (from == null || e.ts >= from) &&
     (to == null || e.ts < to) &&
@@ -46,7 +51,9 @@
     const r = { qty: 0, amount: 0, count: entries.length, byProduct: {} };
     for (const e of entries) for (const i of e.items) {
       r.qty += i.qty; r.amount += i.qty * i.pay;
-      const b = r.byProduct[i.productId] || (r.byProduct[i.productId] = { productId: i.productId, name: i.name, qty: 0, amount: 0 });
+      // gemaakt en geleverd apart houden (andere uitbetaling per stuk)
+      const kind = L.kind(e), key = (kind === 'levering' ? 'L:' : '') + i.productId;
+      const b = r.byProduct[key] || (r.byProduct[key] = { productId: i.productId, name: i.name, kind, qty: 0, amount: 0 });
       b.qty += i.qty; b.amount += i.qty * i.pay;
     }
     r.products = Object.values(r.byProduct).sort((a, b) => b.qty - a.qty);
@@ -58,7 +65,7 @@
 
   L.leaderboard = (from, to) => {
     const map = {};
-    for (const e of L.entries({ from, to })) {
+    for (const e of L.entries({ from, to, kind: 'productie' })) {
       const r = map[e.memberId] || (map[e.memberId] = { memberId: e.memberId, qty: 0, amount: 0, count: 0 });
       r.count++;
       for (const i of e.items) { r.qty += i.qty; r.amount += i.qty * i.pay; }
@@ -68,17 +75,19 @@
 
   L.daily = (memberId, from, days) => Array.from({ length: days }, (_, i) => {
     const d = U.addDays(from, i);
-    const s = L.sum(L.entries({ memberId, from: d.getTime(), to: U.addDays(d, 1).getTime() }));
+    const s = L.sum(L.entries({ memberId, from: d.getTime(), to: U.addDays(d, 1).getTime(), kind: 'productie' }));
     return { date: d, qty: s.qty, amount: s.amount, today: U.dkey(d) === U.dkey(Date.now()) };
   });
 
   // productie per week (hele team of één persoon), de laatste n weken, oudste eerst
   L.weekly = (n, memberId) => Array.from({ length: n }, (_, i) => {
     const w = L.week(i - n + 1);
-    return { ...w, date: new Date(w.from), label: U.date(w.from), today: i === n - 1, ...L.sum(L.entries({ memberId, ...w })) };
+    return { ...w, date: new Date(w.from), label: U.date(w.from), today: i === n - 1, ...L.sum(L.entries({ memberId, ...w, kind: 'productie' })) };
   });
   // weekdoel per persoon (0 = geen)
   L.weekGoal = () => { const g = db().settings.weekGoal; return g == null ? App.RULES.WEEK_GOAL : g; };
+  // leveringen: uitbetaling per verkocht product (instelling, standaard App.LEVERING.PAY)
+  L.deliveryPay = () => { const v = db().settings.deliveryPay; return v == null ? App.LEVERING.PAY : v; };
 
   /* ---------- afwezigheid ---------- */
   L.reason = id => App.ABSENCE.REASONS.find(r => r.id === id) || App.ABSENCE.REASONS[App.ABSENCE.REASONS.length - 1];
@@ -143,7 +152,7 @@
   // verbruik per ingrediënt in een periode: { ingredientId: hoeveelheid }
   L.usage = (from, to) => {
     const r = {};
-    for (const e of L.entries({ from, to })) for (const i of e.items) for (const x of L.itemRecipe(i)) r[x.ingredientId] = r2((r[x.ingredientId] || 0) + i.qty * x.qty);
+    for (const e of L.entries({ from, to, kind: 'productie' })) for (const i of e.items) for (const x of L.itemRecipe(i)) r[x.ingredientId] = r2((r[x.ingredientId] || 0) + i.qty * x.qty);
     return r;
   };
   // hoeveel stuks kan je nog maken met de ingrediënten in de zaak (null = geen recept) + welk ingrediënt het eerst op is

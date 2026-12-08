@@ -36,7 +36,7 @@
       const roleCounts = App.ROLES.map(r => ({ r, n: active.filter(m => m.role === r.id).length }));
 
       const row = m => {
-        const w = L.sum(L.entries({ memberId: m.id, ...wk }));
+        const w = L.sum(L.entries({ memberId: m.id, ...wk, kind: 'productie' }));
         const open = L.open(m.id);
         const owner = m.role === 'eigenaar';
         const nw = L.activeWarns(m.id).length;

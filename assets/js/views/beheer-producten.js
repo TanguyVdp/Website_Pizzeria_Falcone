@@ -30,7 +30,7 @@
     title: 'Producten & prijzen',
     render() {
       const db = store.db;
-      const wk = L.sum(L.entries(L.week(0)));
+      const wk = L.sum(L.entries({ ...L.week(0), kind: 'productie' }));
       const active = db.products.filter(p => p.active);
       const avgPay = active.length ? active.reduce((a, p) => a + p.pay, 0) / active.length : 0;
 

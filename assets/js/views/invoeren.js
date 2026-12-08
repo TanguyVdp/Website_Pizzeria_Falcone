@@ -53,7 +53,7 @@
       const cats = [{ id: 'all', label: 'Alles' }, ...App.CATEGORIES.map(c => ({ id: c.id, label: c.label }))];
       const groups = L.productsByCat(true).filter(g => ui().invCat === 'all' || g.cat.id === ui().invCat);
       const t = totals();
-      const recent = L.entries({ memberId: me.id }).slice(0, 4);
+      const recent = L.entries({ memberId: me.id, kind: 'productie' }).slice(0, 4);
 
       return `
         ${C.pageHead({

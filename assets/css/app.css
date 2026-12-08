@@ -795,3 +795,23 @@ textarea.rules-edit { min-height: 420px; font-family: ui-monospace, Consolas, mo
 .maint-bar { display: flex; align-items: center; gap: 12px; padding: 12px 16px; margin-bottom: 18px; border-radius: 12px; background: var(--gold-soft); border: 1px solid #E8D3A6; color: #5E4211; font-size: 13px; }
 .maint-card.on { border-color: #E8B4AE; box-shadow: 0 0 0 3px rgba(176, 36, 29, .08); }
 @media (max-width: 560px) { .maint-bar { flex-wrap: wrap; } }
+
+/* ---------- leveringen ---------- */
+.lev-tag { height: 20px; padding: 0 7px; gap: 4px; font-size: 10.5px; margin-left: 6px; vertical-align: middle; }
+.lev-hero { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; align-items: center; }
+.lev-kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.lev-banner { border-radius: 16px; overflow: hidden; box-shadow: var(--shadow); }
+.lev-banner img { display: block; width: 100%; height: auto; }
+@media (max-width: 1180px) { .lev-hero { grid-template-columns: 1fr; } }
+.lev-video { padding: 0 18px; }
+.lev-video video { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; background: #1d1310; }
+.lev-steps { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; padding: 18px; }
+.lev-step { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: #fff; display: flex; flex-direction: column; }
+.lev-shot { position: relative; aspect-ratio: 16 / 9; background: var(--gold-soft); }
+.lev-shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lev-ic { width: 100%; height: 100%; display: grid; place-items: center; color: var(--red); background: repeating-linear-gradient(135deg, #FBF3E4 0 14px, #F6EBD6 14px 28px); }
+.lev-n { position: absolute; left: 10px; top: 10px; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--red); color: #fff; font-weight: 800; font-size: 14px; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); border: 2px solid #fff; }
+.lev-txt { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.lev-txt h4 { margin: 0; font-size: 15px; }
+.lev-txt p { margin: 0; font-size: 13px; color: var(--ink-2); line-height: 1.5; }
+@media (max-width: 700px) { .lev-steps { grid-template-columns: 1fr; padding: 14px; } .lev-video { padding: 0 14px; } }

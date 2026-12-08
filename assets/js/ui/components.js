@@ -50,6 +50,8 @@
     return `<div class="stock t-${tone}"><i class="s-dot"></i><span>${p.stock > 0 ? `Op voorraad <b>${U.num(p.stock)}</b>` : '<b>Niet op voorraad</b>'}</span></div>`;
   };
 
+  // levering (verkocht aan een NPC) i.p.v. productie
+  C.levTag = (on = true) => on ? ` <span class="pill t-blurple lev-tag">${App.icon('truck', 11)}Levering</span>` : '';
   C.itemsChips = items => `<div class="items-chips">${items.map(i => `<span><b>${i.qty}×</b> ${U.esc(i.name)}</span>`).join('')}</div>`;
 
   C.bars = (series, { value = 'qty', fmt = U.num } = {}) => {

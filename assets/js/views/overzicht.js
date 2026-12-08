@@ -8,9 +8,9 @@
     render({ me }) {
       const db = store.db;
       const wk = L.week(0), td = L.today();
-      const myWeek = L.sum(L.entries({ memberId: me.id, ...wk }));
+      const myWeek = L.sum(L.entries({ memberId: me.id, ...wk, kind: 'productie' }));
       const myOpen = L.open(me.id);
-      const teamToday = L.sum(L.entries(td));
+      const teamToday = L.sum(L.entries({ ...td, kind: 'productie' }));
       const todo = L.todo();
       const urgent = todo.filter(p => p.priority === 'urgent');
       const series = L.daily(me.id, wk.from, 7);
@@ -86,7 +86,7 @@
                 + ` · ${U.eur(myWeek.amount)}` })
             : C.kpi({ label: 'Deze week gemaakt', value: U.num(myWeek.qty), sub: `${myWeek.count} ${U.plural(myWeek.count, 'invoer', 'invoeren')} · ${U.eur(myWeek.amount)}`, icon: 'pizza', tone: 'red' })}
           ${C.kpi({ label: 'Mijn plaats deze week', value: myRank ? '#' + myRank : '—', sub: myRank ? `van ${board.length} actieve collega's` : 'Nog niets gemaakt deze week', icon: 'trophy', tone: 'green' })}
-          ${C.kpi({ label: 'Team vandaag', value: U.num(teamToday.qty), sub: `stuks door ${new Set(L.entries(td).map(e => e.memberId)).size} collega's`, icon: 'users', tone: 'muted' })}
+          ${C.kpi({ label: 'Team vandaag', value: U.num(teamToday.qty), sub: `stuks door ${new Set(L.entries({ ...td, kind: 'productie' }).map(e => e.memberId)).size} collega's`, icon: 'users', tone: 'muted' })}
         </div>
 
         <div class="grid g-main mt">

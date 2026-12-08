@@ -11,7 +11,7 @@
     if (period === 'alles') {
       const data = Array.from({ length: 8 }, (_, i) => {
         const w = L.week(i - 7);
-        const s = L.sum(L.entries({ memberId, ...w }));
+        const s = L.sum(L.entries({ memberId, ...w, kind: 'productie' }));
         return { date: new Date(w.from), qty: s.qty, amount: s.amount, today: i === 7, label: U.date(w.from) };
       });
       return { data, sub: 'Stuks per week, laatste 8 weken' };
@@ -27,6 +27,8 @@
       const range = L.period(period);
       const list = L.entries({ memberId: me.id, ...range });
       const s = L.sum(list);
+      const made = L.sum(list.filter(e => !L.isDelivery(e)));
+      const lev = L.sum(list.filter(L.isDelivery));
       const open = L.open(me.id);
       const pays = L.payouts(me.id);
       const paidTotal = pays.reduce((a, p) => a + p.amount, 0);
@@ -42,8 +44,8 @@
         })}
 
         <div class="grid g-4">
-          ${C.kpi({ label: `Gemaakt · ${periodLabel}`, value: U.num(s.qty), sub: `${s.count} ${U.plural(s.count, 'invoer', 'invoeren')}`, icon: 'pizza', tone: 'red' })}
-          ${C.kpi({ label: `Verdiend · ${periodLabel}`, value: U.eur(s.amount), sub: s.qty ? `gemiddeld ${U.eur(Math.round(s.amount / s.qty * 100) / 100)} per stuk` : 'nog niets', icon: 'euro', tone: 'green' })}
+          ${C.kpi({ label: `Gemaakt · ${periodLabel}`, value: U.num(made.qty), sub: `${made.count} ${U.plural(made.count, 'invoer', 'invoeren')}${lev.count ? ` · ${U.num(lev.qty)} geleverd` : ''}`, icon: 'pizza', tone: 'red' })}
+          ${C.kpi({ label: `Verdiend · ${periodLabel}`, value: U.eur(s.amount), sub: lev.amount ? `waarvan ${U.eur(lev.amount)} uit leveringen` : s.qty ? `gemiddeld ${U.eur(Math.round(s.amount / s.qty * 100) / 100)} per stuk` : 'nog niets', icon: 'euro', tone: 'green' })}
           ${C.kpi({ label: 'Openstaand saldo', value: U.eur(open.amount), sub: open.qty ? `${U.num(open.qty)} stuks wachten op uitbetaling` : 'alles is uitbetaald', icon: 'wallet', tone: 'gold', cls: 'accent' })}
           ${C.kpi({ label: 'Totaal uitbetaald', value: U.eur(paidTotal), sub: `${pays.length} ${U.plural(pays.length, 'uitbetaling', 'uitbetalingen')}`, icon: 'check', tone: 'muted' })}
         </div>
@@ -53,15 +55,15 @@
             ${C.cardHead('Verloop', ch.sub, '', 'chart')}
             ${C.bars(ch.data).replace('class="bars"', `class="bars ${ch.dense ? 'dense' : ''}"`)}
             <div class="chart-legend">
-              <div><strong>${U.num(s.qty)}</strong>stuks ${periodLabel}</div>
+              <div><strong>${U.num(made.qty)}</strong>gemaakt ${periodLabel}</div>
               <div><strong>${U.eur(s.amount)}</strong>verdiend ${periodLabel}</div>
             </div>
           </div>
           <div class="card">
-            ${C.cardHead('Per product', `Wat je ${periodLabel} gemaakt hebt`, '', 'pizza')}
+            ${C.cardHead('Per product', `Wat je ${periodLabel} gemaakt en geleverd hebt`, '', 'pizza')}
             ${s.products.length ? `<div class="table-wrap"><table class="tbl">
               <thead><tr><th>Product</th><th class="r">Stuks</th><th class="r">Verdiend</th></tr></thead>
-              <tbody>${s.products.map(p => `<tr><td class="cell-title">${U.esc(p.name)}</td><td class="r num">${U.num(p.qty)}</td><td class="r money">${U.eur(p.amount)}</td></tr>`).join('')}</tbody>
+              <tbody>${s.products.map(p => `<tr><td class="cell-title">${U.esc(p.name)}${C.levTag(p.kind === 'levering')}</td><td class="r num">${U.num(p.qty)}</td><td class="r money">${U.eur(p.amount)}</td></tr>`).join('')}</tbody>
               <tfoot><tr><td>Totaal</td><td class="r num">${U.num(s.qty)}</td><td class="r money">${U.eur(s.amount)}</td></tr></tfoot>
             </table></div>` : C.empty('pizza', 'Niets gemaakt', `Je hebt ${periodLabel} nog niets geregistreerd.`)}
           </div>
@@ -77,7 +79,7 @@
                 const left = L.undoMs(e);
                 return `<tr>
                   <td class="nowrap"><div class="cell-title">${U.date(e.ts)}</div><div class="cell-sub">${U.clock(e.ts)}</div></td>
-                  <td>${C.itemsChips(e.items)}${e.note ? `<div class="cell-sub" style="margin-top:4px">“${U.esc(e.note)}”</div>` : ''}</td>
+                  <td>${C.itemsChips(e.items)}${L.isDelivery(e) ? C.levTag() : ''}${e.note ? `<div class="cell-sub" style="margin-top:4px">“${U.esc(e.note)}”</div>` : ''}</td>
                   <td class="r num strong">${U.num(es.qty)}</td>
                   <td class="r money">${U.eur(es.amount)}</td>
                   <td>${e.payoutId ? C.badge('Uitbetaald', 'green', 'check', 'sm') : C.badge('Open', 'gold', 'clock', 'sm')}</td>

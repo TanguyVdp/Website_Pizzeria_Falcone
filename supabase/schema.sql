@@ -83,6 +83,7 @@ create table if not exists entries (
 );
 create index if not exists entries_member_idx on entries (member_id, ts);
 create index if not exists entries_open_idx on entries (member_id) where payout_id is null;
+alter table entries add column if not exists kind text not null default 'productie' check (kind in ('productie', 'levering'));   -- levering = verkocht aan een NPC
 
 create table if not exists logs (
   id       uuid primary key default gen_random_uuid(),
@@ -105,6 +106,7 @@ create table if not exists settings (
 );
 alter table settings add column if not exists discord_guild_id text check (discord_guild_id ~ '^\d{17,20}$');   -- server-ID (warn-rollen)
 alter table settings add column if not exists week_goal int not null default 400 check (week_goal between 0 and 100000);   -- stuks per persoon per week, 0 = geen
+alter table settings add column if not exists delivery_pay numeric(12,2) not null default 100 check (delivery_pay between 0 and 1000000);   -- leveringen: uitbetaling per verkocht product
 alter table settings add column if not exists rules    text check (char_length(rules) <= 8000);   -- huisregels (leeg = standaardtekst van de site)
 alter table settings add column if not exists rules_ts timestamptz;
 alter table settings add column if not exists rules_by uuid references members(id) on delete set null;
@@ -134,7 +136,7 @@ alter table discord_channels add column if not exists last_code    int;    -- an
 alter table discord_channels add column if not exists last_error   text;
 alter table discord_channels add column if not exists period       date;   -- weekdoel/overzicht: de week (maandag) van het bericht
 alter table discord_channels drop constraint if exists discord_channels_channel_check;
-alter table discord_channels add constraint discord_channels_channel_check check (channel in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links', 'afwezig', 'loon', 'promo', 'outfit'));
+alter table discord_channels add constraint discord_channels_channel_check check (channel in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links', 'afwezig', 'loon', 'promo', 'outfit', 'leveringen', 'leveringen-logs'));
 
 -- afwezigheid: melden met periode + reden, wie personeel beheert keurt goed of af (afgekeurd telt niet als afwezig)
 create table if not exists absences (
@@ -540,7 +542,7 @@ begin
     with per_entry as (
       select e.member_id, e.ts, sum(coalesce((i ->> 'qty')::int, 0)) as q
       from entries e cross join lateral jsonb_array_elements(e.items) i
-      where e.ts >= v_from and e.ts < v_to
+      where e.ts >= v_from and e.ts < v_to and e.kind = 'productie'
       group by e.id, e.member_id, e.ts
     ), cum as (
       select member_id, ts, sum(q) over (partition by member_id order by ts rows unbounded preceding) as tot from per_entry
@@ -578,21 +580,24 @@ language plpgsql stable security definer set search_path = public as $$
 declare
   v_from timestamptz := p_week::timestamp at time zone 'Europe/Brussels';
   v_to   timestamptz := (p_week + 7)::timestamp at time zone 'Europe/Brussels';
-  v text; r record; v_tot int; v_amt numeric; v_cnt int; v_ppl int; v_prev int; v_n int := 0; v_days text;
+  v text; r record; v_tot int; v_amt numeric; v_cnt int; v_ppl int; v_prev int; v_n int := 0; v_days text; v_lev int; v_lev_amt numeric;
 begin
   select coalesce(sum((i ->> 'qty')::int), 0), coalesce(sum((i ->> 'qty')::int * (i ->> 'pay')::numeric), 0),
          count(distinct e.id), count(distinct e.member_id)
     into v_tot, v_amt, v_cnt, v_ppl
-    from entries e cross join lateral jsonb_array_elements(e.items) i where e.ts >= v_from and e.ts < v_to;
+    from entries e cross join lateral jsonb_array_elements(e.items) i where e.ts >= v_from and e.ts < v_to and e.kind = 'productie';
   select coalesce(sum((i ->> 'qty')::int), 0) into v_prev
-    from entries e cross join lateral jsonb_array_elements(e.items) i where e.ts >= v_from - interval '7 days' and e.ts < v_from;
+    from entries e cross join lateral jsonb_array_elements(e.items) i where e.ts >= v_from - interval '7 days' and e.ts < v_from and e.kind = 'productie';
+  select coalesce(sum((i ->> 'qty')::int), 0), coalesce(sum((i ->> 'qty')::int * (i ->> 'pay')::numeric), 0) into v_lev, v_lev_amt
+    from entries e cross join lateral jsonb_array_elements(e.items) i where e.ts >= v_from and e.ts < v_to and e.kind = 'levering';
 
   v := '## 📊 Weekoverzicht · week ' || to_char(p_week, 'IW') || case when p_final then ' · afgesloten' else '' end
     || E'\n-# ' || to_char(p_week, 'DD/MM') || ' t.e.m. ' || to_char(p_week + 6, 'DD/MM')
     || E'\n\n# ' || _num(v_tot) || ' stuks'
     || E'\n' || _eur(v_amt) || ' aan uitbetalingen · ' || v_cnt || ' ' || case when v_cnt = 1 then 'invoer' else 'invoeren' end
     || ' door ' || v_ppl || ' ' || case when v_ppl = 1 then 'collega' else 'collega''s' end
-    || E'\n-# vorige week: ' || _num(v_prev) || ' stuks';
+    || E'\n-# vorige week: ' || _num(v_prev) || ' stuks'
+    || case when v_lev > 0 then E'\n🚚 **' || _num(v_lev) || ' stuks geleverd** aan klanten in de stad · ' || _eur(v_lev_amt) else '' end;
   if v_tot = 0 then
     v := v || E'\n\n' || case when p_final then 'Er werd niets gemaakt deze week.' else 'Nog niets gemaakt deze week. 🍕' end;
   else
@@ -600,14 +605,14 @@ begin
     for r in select max(i ->> 'name') as name, max(p.cat) as cat, sum((i ->> 'qty')::int) as q
              from entries e cross join lateral jsonb_array_elements(e.items) i
              left join products p on p.id = _uuid(i ->> 'productId')
-             where e.ts >= v_from and e.ts < v_to
+             where e.ts >= v_from and e.ts < v_to and e.kind = 'productie'
              group by i ->> 'productId' order by q desc, name loop
       v := v || E'\n' || _cat_emoji(r.cat) || ' ' || r.name || ' · **' || _num(r.q) || '**';
     end loop;
     v := v || E'\n\n**Top 3**';
     for r in select m.name, sum((i ->> 'qty')::int) as q
              from entries e cross join lateral jsonb_array_elements(e.items) i join members m on m.id = e.member_id
-             where e.ts >= v_from and e.ts < v_to
+             where e.ts >= v_from and e.ts < v_to and e.kind = 'productie'
              group by m.id, m.name order by q desc, m.name limit 3 loop
       v_n := v_n + 1;
       v := v || E'\n' || case v_n when 1 then '🥇' when 2 then '🥈' else '🥉' end || ' ' || r.name || ' · ' || _num(r.q) || ' stuks';
@@ -617,7 +622,7 @@ begin
       from (select (p_week + k) as dd from generate_series(0, 6) as k) g
       left join (select (e.ts at time zone 'Europe/Brussels')::date as dd, sum((i ->> 'qty')::int) as q
                  from entries e cross join lateral jsonb_array_elements(e.items) i
-                 where e.ts >= v_from and e.ts < v_to group by 1) x on x.dd = g.dd
+                 where e.ts >= v_from and e.ts < v_to and e.kind = 'productie' group by 1) x on x.dd = g.dd
       where p_final or g.dd <= _today();
     v := v || E'\n\n**Per dag**\n' || coalesce(v_days, '');
   end if;
@@ -982,6 +987,8 @@ declare
   v_paych text := coalesce('<#' || (select channel_id from discord_channels where channel = 'uitbetalingen') || '>', '#uitbetalingen');
   v_open text := coalesce('<#' || (select channel_id from discord_channels where channel = 'openstaand') || '>', '#openstaand');
   v_week text := coalesce('<#' || (select channel_id from discord_channels where channel = 'weekdoel') || '>', '#weekminimum');
+  v_lev text := coalesce('<#' || (select channel_id from discord_channels where channel = 'leveringen') || '>', '#leveringen');
+  v_levpay numeric := coalesce((select delivery_pay from settings where id), 100);
   v_min numeric; v_max numeric; v_list text := ''; v_rate text; v_text text; r record;
 begin
   select min(pay), max(pay) into v_min, v_max from products where active;
@@ -1011,6 +1018,8 @@ begin
          || 'Hoeveel je deze week al hebt, zie je op het portaal. Haal je het, dan kom je in ' || v_week || '. '
          || 'Een keer niet halen is geen probleem, structureel niet halen betekent een gesprek. Kan je een week niet? Meld het op voorhand bij *Afwezigheid*.' || E'\n\n'
        else '' end
+    || E'**🚚 Leveringen**\n' || 'Verkoop je producten aan klanten in de stad, dan krijg je **' || _eur(v_levpay) || ' per verkocht product** extra. '
+    || 'Hoe dat werkt, staat in ' || v_lev || '. Leveringen tellen niet mee voor het weekminimum.' || E'\n\n'
     || E'**⚠️ Let op**\n'
     || '- Voer enkel in wat je echt gemaakt hebt. Valse of opgeblazen invoer betekent **ontslag** en je openstaande geld vervalt.' || E'\n'
     || '- Volg de prioriteiten: **Urgent** eerst. Wat op **Niet maken** staat, kan je niet invoeren en wordt dus niet betaald.';
@@ -1169,6 +1178,63 @@ begin
     last_code = v_status, last_request = null, last_ts = now(),
     last_error = case when v_status between 200 and 299 then null else left(v_content, 300) end
   where channel = 'outfit';
+exception when others then
+  null;   -- Discord mag een actie op de site nooit tegenhouden
+end $$;
+
+-- ---------- leveringen (uitleg) ----------
+-- een bericht met de banner en hoe een levering werkt, stap voor stap (met de uitbetaling per stuk van nu)
+create or replace function _leveringen_body() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_url text := 'https://tanguyvdp.github.io/Website_Pizzeria_Falcone/';
+  v_pay numeric := coalesce((select delivery_pay from settings where id), 100);
+  v_logs text := coalesce('<#' || (select channel_id from discord_channels where channel = 'leveringen-logs') || '>', '#leveringen-logs');
+  v_text text;
+begin
+  v_text := 'Breng onze producten naar klanten in de stad. Voor elk product dat je verkoopt krijg je **' || _eur(v_pay) || '** van de pizzeria, bovenop je productie.' || E'\n\n'
+    || E'**1️⃣ Neem 100 stuks mee**\n' || 'Neem **100 stuks van één product** mee uit de zaak voor je start. Zonder producten op zak krijg je **geen marker** naar de klant!' || E'\n\n'
+    || E'**2️⃣ Ga naar de achterkant**\n' || 'Loop links rond de pizzeria en ga binnen via de deur naast de gele kratten.' || E'\n\n'
+    || E'**3️⃣ Start aan de trap**\n' || 'Binnen, aan de **trap naar boven**, hangt een kastje. Kijk ernaar (oogje) en kies **Bestelbus pizza**.' || E'\n\n'
+    || E'**4️⃣ Neem de bestelbus**\n' || 'De roze bestelbus staat klaar voor de pizzeria. Stap in en vertrek.' || E'\n\n'
+    || E'**5️⃣ Volg de marker**\n' || 'Open je kaart: **Bezorg: Locatie** is het huis van de klant. Rijd erheen en verkoop je producten aan de NPC.' || E'\n\n'
+    || E'**6️⃣ Vul het in**\n' || 'Tel hoeveel stuks de klant kocht en vul het in op het portaal bij *Leveringen*: welk product en hoeveel. Doe dit na **elke** levering. '
+    || 'Elke levering komt in ' || v_logs || ' en wordt samen met je productie uitbetaald.' || E'\n\n'
+    || '🎬 Twijfel je? Bekijk de video met alle stappen (knop hieronder).';
+  return jsonb_build_object('content', '', 'allowed_mentions', jsonb_build_object('parse', '[]'::jsonb),
+    'embeds', jsonb_build_array(
+      jsonb_build_object('color', 11740702, 'image', jsonb_build_object('url', v_url || 'assets/img/leveringen-banner.png')),
+      jsonb_build_object('color', 11740702, 'title', '🚚 Zo werkt een levering', 'url', v_url || '#/leveringen', 'description', v_text,
+        'image', jsonb_build_object('url', v_url || 'assets/img/levering/kaart.jpg'),
+        'footer', jsonb_build_object('text', 'Vragen? Stuur een DM naar de leiding · Buon lavoro!'))),
+    'components', jsonb_build_array(jsonb_build_object('type', 1, 'components', jsonb_build_array(
+      jsonb_build_object('type', 2, 'style', 5, 'label', 'Bekijk de video', 'emoji', jsonb_build_object('name', '🎬'), 'url', v_url || 'assets/video/levering-tutorial.mp4'),
+      jsonb_build_object('type', 2, 'style', 5, 'label', 'Levering invullen', 'emoji', jsonb_build_object('name', '🚚'), 'url', v_url || '#/leveringen')))));
+end $$;
+
+create or replace function _leveringen_sync(p_force boolean default false) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_cid text; v_mid text; v_old text; v_body jsonb; v_hash text; v_status int; v_content text;
+begin
+  select channel_id, message_id, content_hash into v_cid, v_mid, v_old from discord_channels where channel = 'leveringen';
+  if v_cid is null or not exists (select 1 from discord_bot) then return; end if;
+  v_body := _leveringen_body();
+  v_hash := md5(v_body::text);
+  if not p_force and v_mid is not null and v_old = v_hash then return; end if;
+  if v_mid is not null then
+    select status, content into v_status, v_content from _discord_api('PATCH', '/channels/' || v_cid || '/messages/' || v_mid, v_body);
+    if v_status in (403, 404) then v_mid := null; end if;   -- bericht weg, dan nieuw plaatsen
+  end if;
+  if v_mid is null then
+    select status, content into v_status, v_content from _discord_api('POST', '/channels/' || v_cid || '/messages', v_body);
+    if v_status between 200 and 299 then v_mid := v_content::jsonb ->> 'id'; end if;
+  end if;
+  update discord_channels set
+    message_id = v_mid,
+    content_hash = case when v_status between 200 and 299 then v_hash end,
+    last_code = v_status, last_request = null, last_ts = now(),
+    last_error = case when v_status between 200 and 299 then null else left(v_content, 300) end
+  where channel = 'leveringen';
 exception when others then
   null;   -- Discord mag een actie op de site nooit tegenhouden
 end $$;
@@ -1356,11 +1422,17 @@ begin
       v_n := v_n + 1;
       continue;
     end if;
+    if r.channel = 'leveringen' then
+      perform _leveringen_sync(true);
+      v_n := v_n + 1;
+      continue;
+    end if;
     if _discord_send(r.channel, jsonb_build_object(
          'title', '✅ Verbonden met het personeelsportaal',
          'description', '**' || v_me.name || '** testte de koppeling. Vanaf nu komen hier: '
            || case r.channel when 'productie-logs' then 'productie en verwijderde invoer.'
                              when 'uitbetalingen' then 'alle uitbetalingen.'
+                             when 'leveringen-logs' then 'elke levering aan een klant in de stad.'
                              when 'prioriteiten' then 'elke prioriteit die verandert (Urgent, Niet maken, …).'
                              when 'afwezigheid' then 'alle afwezigheidsmeldingen, en of ze goedgekeurd zijn.'
                              when 'warns' then 'elke warn (met een ping naar die persoon) en elke ingetrokken warn.'
@@ -1416,6 +1488,26 @@ begin
   return json_build_object('id', v_id, 'qty', v_qty, 'amount', v_amount);
 end $$;
 
+-- levering: één product, zoveel stuks verkocht aan een NPC in de stad. Uitbetaling per stuk = settings.delivery_pay (momentopname),
+-- de stuks gaan uit de voorraad van de zaak (nooit onder 0). Telt niet mee voor het weekdoel (dat is enkel productie).
+create or replace function fn_log_delivery(p_product uuid, p_qty int, p_note text default '') returns json
+language plpgsql security definer set search_path = public, auth as $$
+declare
+  v_me members := _need();
+  v_p products; v_pay numeric := coalesce((select delivery_pay from settings where id), 100);
+  v_note text := left(trim(coalesce(p_note, '')), 200); v_items jsonb; v_id uuid;
+begin
+  if p_qty is null or p_qty < 1 or p_qty > 500 then raise exception 'ONGELDIG_AANTAL'; end if;
+  select * into v_p from products where id = p_product and active for update;
+  if v_p.id is null then raise exception 'NIET_GEVONDEN'; end if;
+  v_items := jsonb_build_array(jsonb_build_object('productId', v_p.id, 'name', v_p.name, 'qty', p_qty, 'pay', v_pay));
+  update products set stock = greatest(0, stock - p_qty) where id = v_p.id;
+  insert into entries (member_id, items, note, kind) values (v_me.id, v_items, v_note, 'levering') returning id into v_id;
+  perform _log('levering', v_me.id, '**' || v_me.name || '** leverde **' || p_qty || '× ' || v_p.name || '** aan een klant',
+               jsonb_build_object('qty', p_qty, 'amount', p_qty * v_pay, 'productId', v_p.id, 'note', v_note));
+  return json_build_object('id', v_id, 'qty', p_qty, 'amount', p_qty * v_pay);
+end $$;
+
 create or replace function fn_delete_entry(p_id uuid) returns void
 language plpgsql security definer set search_path = public, auth as $$
 declare v_me members := _need(); v_e entries; v_i jsonb; v_who text;
@@ -1429,6 +1521,11 @@ begin
   end if;
   delete from entries where id = v_e.id;
   for v_i in select * from jsonb_array_elements(v_e.items) loop
+    -- levering: de stuks komen terug in de voorraad (geen ingredienten)
+    if v_e.kind = 'levering' then
+      update products set stock = least(1000000, stock + (v_i ->> 'qty')::int) where id = _uuid(v_i ->> 'productId');
+      continue;
+    end if;
     update products set stock = greatest(0, stock - (v_i ->> 'qty')::int) where id = _uuid(v_i ->> 'productId');
     -- inkopen: de ingredienten van die invoer komen er weer bij
     if jsonb_typeof(v_i -> 'recipe') = 'array' then
@@ -1436,8 +1533,8 @@ begin
         from jsonb_array_elements(v_i -> 'recipe') x where i.id = _uuid(x ->> 'ingredientId') and _dec(x ->> 'qty') > 0;
     end if;
   end loop;
-  v_who := case when v_e.member_id = v_me.id then 'eigen invoer'
-                else 'invoer van **' || coalesce((select name from members where id = v_e.member_id), 'onbekend') || '**' end;
+  v_who := case when v_e.member_id = v_me.id then 'eigen ' || case when v_e.kind = 'levering' then 'levering' else 'invoer' end
+                else case when v_e.kind = 'levering' then 'levering' else 'invoer' end || ' van **' || coalesce((select name from members where id = v_e.member_id), 'onbekend') || '**' end;
   perform _log('verwijderd', v_me.id, '**' || v_me.name || '** verwijderde ' || v_who || ': ' || _items_text(v_e.items));
 end $$;
 
@@ -1777,7 +1874,7 @@ end $$;
 --            discord: { token: "…" (nieuw) | "" (behouden) | null (loskoppelen), channels: { kanaal: "kanaal-ID" | "" (loskoppelen) } } }
 create or replace function fn_save_settings(p_patch jsonb) returns void
 language plpgsql security definer set search_path = public, auth as $$
-declare v_me members := _need('instellingen'); v_n text; v_u int; v_d jsonb; v_k text; v_v text; v_tok text; v_changes text[] := '{}'; v_roles boolean := false;
+declare v_me members := _need('instellingen'); v_n text; v_u int; v_m numeric; v_d jsonb; v_k text; v_v text; v_tok text; v_changes text[] := '{}'; v_roles boolean := false;
 begin
   if p_patch ? 'name' then
     v_n := _clean(p_patch ->> 'name');
@@ -1794,6 +1891,11 @@ begin
     v_u := _int(p_patch ->> 'weekGoal');
     if v_u is null or v_u not between 0 and 100000 then raise exception 'ONGELDIGE_INSTELLING'; end if;
     update settings set week_goal = v_u where id;
+  end if;
+  if p_patch ? 'deliveryPay' then
+    v_m := _dec(replace(p_patch ->> 'deliveryPay', ',', '.'));
+    if v_m is null or v_m < 0 or v_m > 1000000 then raise exception 'ONGELDIGE_PRIJS'; end if;
+    update settings set delivery_pay = round(v_m, 2) where id;
   end if;
   if p_patch ? 'rules' then
     v_n := nullif(trim(replace(coalesce(p_patch ->> 'rules', ''), E'\r', '')), '');
@@ -1817,7 +1919,7 @@ begin
     end if;
     if jsonb_typeof(v_d -> 'channels') = 'object' then
       for v_k, v_v in select * from jsonb_each_text(v_d -> 'channels') loop
-        if v_k not in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links', 'afwezig', 'loon', 'promo', 'outfit') then continue; end if;
+        if v_k not in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links', 'afwezig', 'loon', 'promo', 'outfit', 'leveringen', 'leveringen-logs') then continue; end if;
         v_v := trim(coalesce(v_v, ''));
         if v_v = '' then
           delete from discord_channels where channel = v_k;
@@ -1870,6 +1972,7 @@ begin
   perform _loon_sync();    -- idem voor de loon-uitleg
   if v_d is not null then perform _promo_sync(); end if;   -- nieuw kanaal → promotie-uitleg meteen plaatsen
   if v_d is not null then perform _outfit_sync(); end if;  -- nieuw kanaal → werkkleding meteen plaatsen
+  perform _leveringen_sync();   -- nieuw kanaal of andere uitbetaling per levering → uitleg bijwerken (enkel als er iets veranderde)
   if v_roles or v_d ? 'token' then perform _warn_roles_sync_all(true); end if;   -- rollen (opnieuw) geven aan wie warns heeft
 end $$;
 
@@ -1994,17 +2097,21 @@ create or replace function _log_to_discord() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare v_channel text; v_title text; v_color int; v_fields jsonb := '[]';
 begin
-  v_channel := case new.type when 'productie' then 'productie-logs' when 'verwijderd' then 'productie-logs'
+  v_channel := case new.type when 'productie' then 'productie-logs' when 'verwijderd' then 'productie-logs' when 'levering' then 'leveringen-logs'
                              when 'uitbetaling' then 'uitbetalingen' when 'afwezigheid' then 'afwezigheid'
                              when 'prioriteit' then 'prioriteiten' when 'warn' then 'warns' else 'beheer-logs' end;
   -- #prioriteiten, #warns en #afwezigheid niet gekoppeld → dan in #beheer-logs (zelfde regel als App.DISCORD_CHANNELS.fallback)
   if v_channel in ('prioriteiten', 'warns', 'afwezigheid') and not exists (select 1 from discord_channels where channel = v_channel) then
     v_channel := 'beheer-logs';
   end if;
+  -- #leveringen-logs niet gekoppeld → dan in #productie-logs
+  if v_channel = 'leveringen-logs' and not exists (select 1 from discord_channels where channel = v_channel) then
+    v_channel := 'productie-logs';
+  end if;
   if not exists (select 1 from discord_channels where channel = v_channel) then return new; end if;
 
   v_title := case new.type
-    when 'productie' then '🍕 Productie' when 'verwijderd' then '🗑️ Invoer verwijderd' when 'uitbetaling' then '💶 Uitbetaling'
+    when 'productie' then '🍕 Productie' when 'levering' then '🚚 Levering' when 'verwijderd' then '🗑️ Invoer verwijderd' when 'uitbetaling' then '💶 Uitbetaling'
     when 'prioriteit' then '🚩 Prioriteit' when 'voorraad' then '📦 Voorraad' when 'product' then '🏷️ Product & prijs'
     when 'personeel' then '👥 Personeel' when 'instelling' then '⚙️ Instellingen' when 'inkoop' then '🛒 Inkopen'
     when 'afwezigheid' then case new.data ->> 'status' when 'aangevraagd' then '📅 Afwezigheid · te keuren'
@@ -2015,14 +2122,14 @@ begin
                           else '⚠️ Warn ' || coalesce(new.data ->> 'active', '1') end
     else new.type end;
   v_color := case new.type
-    when 'productie' then 3046735 when 'verwijderd' then 11740702 when 'uitbetaling' then 13214247
+    when 'productie' then 3046735 when 'levering' then 5793266 when 'verwijderd' then 11740702 when 'uitbetaling' then 13214247
     when 'prioriteit' then 11740702 when 'product' then 13214247 when 'inkoop' then 13214247
     when 'afwezigheid' then case new.data ->> 'status' when 'aangevraagd' then 13214247 when 'goedgekeurd' then 3046735
                                  when 'afgekeurd' then 11740702 else 7039851 end
     when 'warn' then case new.data ->> 'status' when 'ingetrokken' then 7039851 when 'ontslagen' then 3811360
                           else case when new.data ->> 'active' = '1' then 13214247 else 11740702 end end
     else 7039851 end;
-  if new.type = 'productie' and new.data ? 'amount' then
+  if new.type in ('productie', 'levering') and new.data ? 'amount' then
     v_fields := jsonb_build_array(
       jsonb_build_object('name', 'Stuks', 'value', coalesce(new.data ->> 'qty', '0'), 'inline', true),
       jsonb_build_object('name', 'Te betalen', 'value', _eur((new.data ->> 'amount')::numeric), 'inline', true));
@@ -2187,6 +2294,8 @@ revoke execute on function _promo_body() from public, anon, authenticated;
 revoke execute on function _promo_sync(boolean) from public, anon, authenticated;
 revoke execute on function _outfit_body() from public, anon, authenticated;
 revoke execute on function _outfit_sync(boolean) from public, anon, authenticated;
+revoke execute on function _leveringen_body() from public, anon, authenticated;
+revoke execute on function _leveringen_sync(boolean) from public, anon, authenticated;
 revoke execute on function _warn_roles_sync(uuid, boolean) from public, anon, authenticated;
 revoke execute on function _warn_roles_sync_all(boolean) from public, anon, authenticated;
 grant execute on function _is_member(), _can(text), _my_member() to authenticated;   -- nodig voor de leesregels
