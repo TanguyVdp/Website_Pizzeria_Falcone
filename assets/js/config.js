@@ -94,6 +94,7 @@ App.DISCORD_CHANNELS = [
   { id: 'openstaand',     group: 'Team', hint: 'Eén bericht met wie nog geld moet krijgen (per persoon het openstaande bedrag), bijgewerkt bij elke invoer en uitbetaling' },
   { id: 'regels',         group: 'Team', hint: 'Eén bericht met de huisregels (met de banner), wordt bijgewerkt als je de regels aanpast' },
   { id: 'afwezig',        group: 'Team', hint: 'Eén bericht met wie nu afwezig is en wie binnenkort (komende 14 dagen), de bot werkt het zelf bij. "Momenteel niemand afwezig" als er niemand is' },
+  { id: 'loon',           group: 'Team', hint: 'Eén bericht met de banner en hoe het loon werkt: bedrag per gemaakt product, invoeren, uitbetaling en het weekminimum (bv. #loon-uitleg)' },
   { id: 'links',          group: 'Team', hint: 'Eén bericht met de banner, de link naar het portaal en een korte uitleg hoe het werkt (bv. #belangrijke-links)' }
 ];
 

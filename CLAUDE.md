@@ -75,6 +75,9 @@ Rollen: enkel eigenaar, mede-eigenaar, manager en kok (leverancier/shopmedewerke
 - `#afwezig` = één bericht met wie nu afwezig is (🔴) en wie de komende 14 dagen (🟡), anders "Momenteel is niemand afwezig": `_afwezig_text()` /
   `_afwezig_sync()` (banner `assets/img/afwezig-banner.png`, PATCH via `http` als het veranderde). Triggers op absences/members + pg_cron elk kwartier.
   Kanaal ook instelbaar onderaan de pagina Afwezigheid. Live: `supabase/update-afwezig.sql`.
+- `#loon` (Discord #loon-uitleg) = één bericht met banner `assets/img/loon-banner.png` en hoe het loon werkt (bedrag per stuk uit de actieve producten,
+  invoeren/opvolgen/uitbetalen, weekminimum = `week_goal`): `_loon_body()` / `_loon_sync()` (PATCH via `http`, enkel als het veranderde). Trigger op products
+  (pay/active/name/cat/sort_order) + na elke `fn_save_settings`. Live: `supabase/update-loon.sql` (koppelt ook meteen het kanaal-ID).
 - Huisregels: pagina `views/regels.js` (groep Team). Tekst = `settings.rules` (SQL `rules`, `rules_ts`, `rules_by`), leeg = `App.HOUSE_RULES.DEFAULT`.
   Opmaak: `## 1. Titel` = blok, `- ` = regel, `**vet**`. Enkel recht `instellingen` bewerkt (via `saveSettings({ rules })`).
   Discord `#regels` = één bericht met embeds (banner + één per blok) via `_regels_sync()` / `_regels_body()`; standaardtekst ook in SQL (`_rules_default`).

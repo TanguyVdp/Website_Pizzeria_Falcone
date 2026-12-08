@@ -134,7 +134,7 @@ alter table discord_channels add column if not exists last_code    int;    -- an
 alter table discord_channels add column if not exists last_error   text;
 alter table discord_channels add column if not exists period       date;   -- weekdoel/overzicht: de week (maandag) van het bericht
 alter table discord_channels drop constraint if exists discord_channels_channel_check;
-alter table discord_channels add constraint discord_channels_channel_check check (channel in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links', 'afwezig'));
+alter table discord_channels add constraint discord_channels_channel_check check (channel in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links', 'afwezig', 'loon'));
 
 -- afwezigheid: melden met periode + reden, wie personeel beheert keurt goed of af (afgekeurd telt niet als afwezig)
 create table if not exists absences (
@@ -971,6 +971,92 @@ exception when others then
   null;   -- Discord mag een actie op de site nooit tegenhouden
 end $$;
 
+-- ---------- loon-uitleg ----------
+-- een bericht met de banner en hoe het loon werkt: bedrag per stuk (van de producten op de kaart), invoeren, opvolgen, uitbetalen en het weekminimum
+create or replace function _loon_body() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_url text := 'https://tanguyvdp.github.io/Website_Pizzeria_Falcone/';
+  v_undo int := coalesce((select undo_minutes from settings where id), 15);
+  v_goal int := coalesce((select week_goal from settings where id), 400);
+  v_paych text := coalesce('<#' || (select channel_id from discord_channels where channel = 'uitbetalingen') || '>', '#uitbetalingen');
+  v_open text := coalesce('<#' || (select channel_id from discord_channels where channel = 'openstaand') || '>', '#openstaand');
+  v_week text := coalesce('<#' || (select channel_id from discord_channels where channel = 'weekdoel') || '>', '#weekminimum');
+  v_min numeric; v_max numeric; v_list text := ''; v_rate text; v_text text; r record;
+begin
+  select min(pay), max(pay) into v_min, v_max from products where active;
+  if v_min is null then
+    v_rate := 'Je krijgt een vast bedrag **per stuk dat je maakt**. De bedragen zie je op het portaal bij *Productie invoeren*.';
+  elsif v_min = v_max then
+    v_rate := 'Je krijgt **' || _eur(v_min) || ' per gemaakt product**, voor alles op de kaart: pizza, pasta, snack of drankje.' || E'\n'
+      || '> Voorbeeld: 20 pizza''s + 10 drankjes = 30 stuks × ' || _eur(v_min) || ' = **' || _eur(30 * v_min) || '**';
+  else
+    for r in select name, cat, pay from products where active order by sort_order, name loop
+      v_list := v_list || E'\n' || _cat_emoji(r.cat) || ' ' || r.name || ' · **' || _eur(r.pay) || '**';
+    end loop;
+    v_rate := 'Per gemaakt stuk krijg je:' || v_list;
+  end if;
+  v_text := 'Bij Pizzeria Falcone word je betaald **per stuk dat je maakt**, niet per uur. Hoe meer je maakt, hoe meer je verdient.' || E'\n\n'
+    || E'**💰 Hoeveel krijg je?**\n' || v_rate || E'\n\n'
+    || E'**➕ Stap 1 · Invoeren**\n' || 'Iets gemaakt? Open het portaal → *Productie invoeren*, kies wat en hoeveel, en klik op opslaan. Je ziet meteen wat het oplevert. '
+    || '**Enkel wat je invoert, wordt betaald**: voer het dus meteen en eerlijk in.'
+    || case when v_undo > 0 then ' Foutje gemaakt? Je kan je invoer nog **' || v_undo || ' minuten** zelf verwijderen.' else '' end || E'\n\n'
+    || E'**👀 Stap 2 · Opvolgen**\n' || 'Bij *Mijn productie* zie je wat je gemaakt hebt, wat je verdiend hebt en hoeveel er nog **openstaat** (nog niet betaald). '
+    || 'In ' || v_open || ' staat wie nog geld moet krijgen.' || E'\n\n'
+    || E'**💸 Stap 3 · Uitbetaling**\n' || 'De leiding betaalt je openstaande bedrag uit. Elke uitbetaling verschijnt in ' || v_paych || '. '
+    || 'Wat uitbetaald is, staat vast en kan niet meer verwijderd worden.' || E'\n\n'
+    || case when v_goal > 0 then
+         E'**🎯 Weekminimum**\n' || 'Iedereen maakt minstens **' || _num(v_goal) || ' stuks per week** (maandag t.e.m. zondag)'
+         || case when v_min is not null and v_min = v_max then ', goed voor **' || _eur(v_goal * v_min) || '**' else '' end || '. '
+         || 'Hoeveel je deze week al hebt, zie je op het portaal. Haal je het, dan kom je in ' || v_week || '. '
+         || 'Een keer niet halen is geen probleem, structureel niet halen betekent een gesprek. Kan je een week niet? Meld het op voorhand bij *Afwezigheid*.' || E'\n\n'
+       else '' end
+    || E'**⚠️ Let op**\n'
+    || '- Voer enkel in wat je echt gemaakt hebt. Valse of opgeblazen invoer betekent **ontslag** en je openstaande geld vervalt.' || E'\n'
+    || '- Volg de prioriteiten: **Urgent** eerst. Wat op **Niet maken** staat, kan je niet invoeren en wordt dus niet betaald.';
+  return jsonb_build_object('content', '', 'allowed_mentions', jsonb_build_object('parse', '[]'::jsonb),
+    'embeds', jsonb_build_array(
+      jsonb_build_object('color', 11740702, 'image', jsonb_build_object('url', v_url || 'assets/img/loon-banner.png')),
+      jsonb_build_object('color', 11740702, 'title', '💶 Zo werkt je loon', 'url', v_url, 'description', v_text,
+        'footer', jsonb_build_object('text', 'Vragen over je loon? Stuur een DM naar de leiding · Grazie mille!'))),
+    'components', jsonb_build_array(jsonb_build_object('type', 1, 'components', jsonb_build_array(
+      jsonb_build_object('type', 2, 'style', 5, 'label', 'Open het portaal', 'emoji', jsonb_build_object('name', '🍕'), 'url', v_url)))));
+end $$;
+
+create or replace function _loon_sync(p_force boolean default false) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_cid text; v_mid text; v_old text; v_body jsonb; v_hash text; v_status int; v_content text;
+begin
+  select channel_id, message_id, content_hash into v_cid, v_mid, v_old from discord_channels where channel = 'loon';
+  if v_cid is null or not exists (select 1 from discord_bot) then return; end if;
+  v_body := _loon_body();
+  v_hash := md5(v_body::text);
+  if not p_force and v_mid is not null and v_old = v_hash then return; end if;
+  if v_mid is not null then
+    select status, content into v_status, v_content from _discord_api('PATCH', '/channels/' || v_cid || '/messages/' || v_mid, v_body);
+    if v_status in (403, 404) then v_mid := null; end if;   -- bericht weg, dan nieuw plaatsen
+  end if;
+  if v_mid is null then
+    select status, content into v_status, v_content from _discord_api('POST', '/channels/' || v_cid || '/messages', v_body);
+    if v_status between 200 and 299 then v_mid := v_content::jsonb ->> 'id'; end if;
+  end if;
+  update discord_channels set
+    message_id = v_mid,
+    content_hash = case when v_status between 200 and 299 then v_hash end,
+    last_code = v_status, last_request = null, last_ts = now(),
+    last_error = case when v_status between 200 and 299 then null else left(v_content, 300) end
+  where channel = 'loon';
+exception when others then
+  null;   -- Discord mag een actie op de site nooit tegenhouden
+end $$;
+
+create or replace function _loon_trigger() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _loon_sync();
+  return null;
+end $$;
+
 -- ---------- wie is er afwezig ----------
 -- een bericht met wie nu afwezig is en wie de komende 14 dagen (afgekeurde meldingen tellen niet, te keuren wel, met een zandloper)
 create or replace function _afwezig_text() returns text
@@ -1136,6 +1222,11 @@ begin
     end if;
     if r.channel = 'afwezig' then
       perform _afwezig_sync(true);
+      v_n := v_n + 1;
+      continue;
+    end if;
+    if r.channel = 'loon' then
+      perform _loon_sync(true);
       v_n := v_n + 1;
       continue;
     end if;
@@ -1600,7 +1691,7 @@ begin
     end if;
     if jsonb_typeof(v_d -> 'channels') = 'object' then
       for v_k, v_v in select * from jsonb_each_text(v_d -> 'channels') loop
-        if v_k not in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links', 'afwezig') then continue; end if;
+        if v_k not in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links', 'afwezig', 'loon') then continue; end if;
         v_v := trim(coalesce(v_v, ''));
         if v_v = '' then
           delete from discord_channels where channel = v_k;
@@ -1650,6 +1741,7 @@ begin
   if v_d is not null or p_patch ? 'rules' then perform _regels_sync(); end if;   -- nieuwe regels of nieuw kanaal → #regels bijwerken
   if v_d is not null then perform _afwezig_sync(); end if;   -- nieuw kanaal → wie is er afwezig meteen plaatsen
   perform _links_sync();   -- nieuw kanaal, ander weekdoel of andere ongedaan-maak-tijd → uitleg bijwerken (enkel als er iets veranderde)
+  perform _loon_sync();    -- idem voor de loon-uitleg
   if v_roles or v_d ? 'token' then perform _warn_roles_sync_all(true); end if;   -- rollen (opnieuw) geven aan wie warns heeft
 end $$;
 
@@ -1869,6 +1961,8 @@ drop trigger if exists absences_afwezig on absences;
 create trigger absences_afwezig after insert or update or delete on absences for each statement execute function _afwezig_trigger();
 drop trigger if exists members_afwezig on members;
 create trigger members_afwezig after update on members for each statement execute function _afwezig_trigger();
+drop trigger if exists products_loon on products;
+create trigger products_loon after insert or delete or update of pay, active, name, cat, sort_order on products for each statement execute function _loon_trigger();
 
 -- weekdoel bijwerken bij nieuwe of verwijderde invoer (verandert het bericht niet, dan gebeurt er niets)
 drop trigger if exists entries_weekdoel on entries;
@@ -1958,6 +2052,9 @@ revoke execute on function _links_sync(boolean) from public, anon, authenticated
 revoke execute on function _afwezig_text() from public, anon, authenticated;
 revoke execute on function _afwezig_sync(boolean) from public, anon, authenticated;
 revoke execute on function _afwezig_trigger() from public, anon, authenticated;
+revoke execute on function _loon_body() from public, anon, authenticated;
+revoke execute on function _loon_sync(boolean) from public, anon, authenticated;
+revoke execute on function _loon_trigger() from public, anon, authenticated;
 revoke execute on function _warn_roles_sync(uuid, boolean) from public, anon, authenticated;
 revoke execute on function _warn_roles_sync_all(boolean) from public, anon, authenticated;
 grant execute on function _is_member(), _can(text), _my_member() to authenticated;   -- nodig voor de leesregels

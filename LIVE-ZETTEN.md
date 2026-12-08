@@ -115,3 +115,5 @@ De bot staat in de ledenlijst als *offline*. Dat is normaal: hij post enkel beri
 - **Wie is er afwezig?** (één bericht met wie nu afwezig is en wie binnenkort, of "Momenteel is niemand afwezig"): draai één keer
   `supabase/update-afwezig.sql`, vul daarna het kanaal-ID in onderaan de pagina **Afwezigheid** (of bij **Instellingen → Discord** → `#afwezig`)
   en klik **Opslaan**. De bot werkt het bericht zelf bij bij elke melding en elk kwartier (nieuwe dag).
+- **#loon-uitleg** (hoe het loon werkt: bedrag per gemaakt product, uitbetaling en het weekminimum): draai één keer `supabase/update-loon.sql`.
+  Het kanaal wordt daarin meteen gekoppeld en de bot plaatst het bericht. Verander je later de uitbetaling of het weekdoel, dan past de bot het zelf aan.
