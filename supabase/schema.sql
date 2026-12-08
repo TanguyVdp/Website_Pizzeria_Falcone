@@ -1993,14 +1993,14 @@ end $$;
 -- ============================================================
 insert into products (name, cat, description, price, pay, priority, target, adult, sort_order)
 select * from (values
-  ('Margherita',          'pizze',       'tomatensaus, mozzarella, verse basilicum',      100, 60, 'normaal', 0, false, 0),
-  ('Pepperoni',           'pizze',       'pikante salami, mozzarella, oregano',           100, 60, 'normaal', 0, false, 1),
-  ('Pollo',               'pizze',       'kip, mozzarella, rode ui, paprika',             100, 60, 'normaal', 0, false, 2),
-  ('Quattro Formaggi',    'pizze',       'mozzarella, gorgonzola, parmigiano, fontina',   100, 60, 'normaal', 0, false, 3),
-  ('Lasagne Bolognese',   'piatti',      'het recept van Nonna Falcone',                  100, 60, 'normaal', 0, false, 4),
-  ('Nacho''s',            'stuzzichini', 'met gesmolten kaas en salsa',                   100, 60, 'normaal', 0, false, 5),
-  ('Cappuccino',          'bevande',     'Italiaanse espresso met melkschuim',            100, 60, 'normaal', 0, false, 6),
-  ('Aardbeien Milkshake', 'bevande',     'verse aardbeien, vanille-ijs',                  100, 60, 'normaal', 0, false, 7),
-  ('Energy Vodka',        'bevande',     'alleen voor volwassenen',                       100, 60, 'normaal', 0, true,  8)
+  ('Margherita',          'pizze',       'tomatensaus, mozzarella, verse basilicum',      100, 50, 'normaal', 0, false, 0),
+  ('Pepperoni',           'pizze',       'pikante salami, mozzarella, oregano',           100, 50, 'normaal', 0, false, 1),
+  ('Pollo',               'pizze',       'kip, mozzarella, rode ui, paprika',             100, 50, 'normaal', 0, false, 2),
+  ('Quattro Formaggi',    'pizze',       'mozzarella, gorgonzola, parmigiano, fontina',   100, 50, 'normaal', 0, false, 3),
+  ('Lasagne Bolognese',   'piatti',      'het recept van Nonna Falcone',                  100, 50, 'normaal', 0, false, 4),
+  ('Nacho''s',            'stuzzichini', 'met gesmolten kaas en salsa',                   100, 50, 'normaal', 0, false, 5),
+  ('Cappuccino',          'bevande',     'Italiaanse espresso met melkschuim',            100, 50, 'normaal', 0, false, 6),
+  ('Aardbeien Milkshake', 'bevande',     'verse aardbeien, vanille-ijs',                  100, 50, 'normaal', 0, false, 7),
+  ('Energy Vodka',        'bevande',     'alleen voor volwassenen',                       100, 50, 'normaal', 0, true,  8)
 ) as v(name, cat, description, price, pay, priority, target, adult, sort_order)
 where not exists (select 1 from products);

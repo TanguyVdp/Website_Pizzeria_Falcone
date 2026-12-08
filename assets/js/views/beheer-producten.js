@@ -5,7 +5,7 @@
 
   function productModal(p) {
     const isNew = !p;
-    p = p || { name: '', cat: 'pizze', desc: '', price: 100, pay: 60, adult: false };
+    p = p || { name: '', cat: 'pizze', desc: '', price: 100, pay: 50, adult: false };
     C.modal({
       title: isNew ? 'Product toevoegen' : `${U.esc(p.name)} bewerken`,
       sub: isNew ? 'Het product verschijnt meteen bij het invoeren en op de menukaart.' : 'Nieuwe prijzen gelden voor nieuwe invoer. Oude invoer houdt de prijs van toen.',

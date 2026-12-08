@@ -9,7 +9,7 @@
   const U = App.U;
   const KEY = App.CONFIG.STORAGE_KEY;
   const SKEY = KEY + '-sessie';
-  const VERSION = 16;
+  const VERSION = 17;
   const DAY = 864e5;
   const listeners = new Set();
   let db = null;
@@ -47,15 +47,15 @@
     ].map(([id, name, role, discordId, d]) => ({ id, name, role, discordId, joinedAt: at(d, 19), active: true, note: '' }));
 
     const products = [
-      ['margherita', 'Margherita', 'pizze', 'tomatensaus, mozzarella, verse basilicum', 60, 'urgent', 14],
-      ['pepperoni', 'Pepperoni', 'pizze', 'pikante salami, mozzarella, oregano', 60, 'hoog', 31],
-      ['pollo', 'Pollo', 'pizze', 'kip, mozzarella, rode ui, paprika', 60, 'normaal', 38],
-      ['quattro', 'Quattro Formaggi', 'pizze', 'mozzarella, gorgonzola, parmigiano, fontina', 60, 'normaal', 27],
-      ['lasagne', 'Lasagne Bolognese', 'piatti', 'het recept van Nonna Falcone', 60, 'hoog', 9],
-      ['nachos', "Nacho's", 'stuzzichini', 'met gesmolten kaas en salsa', 60, 'laag', 64],
-      ['cappuccino', 'Cappuccino', 'bevande', 'Italiaanse espresso met melkschuim', 60, 'urgent', 6],
-      ['milkshake', 'Aardbeien Milkshake', 'bevande', 'verse aardbeien, vanille-ijs', 60, 'laag', 45],
-      ['vodka', 'Energy Vodka', 'bevande', 'alleen voor volwassenen', 60, 'stop', 52]
+      ['margherita', 'Margherita', 'pizze', 'tomatensaus, mozzarella, verse basilicum', 50, 'urgent', 14],
+      ['pepperoni', 'Pepperoni', 'pizze', 'pikante salami, mozzarella, oregano', 50, 'hoog', 31],
+      ['pollo', 'Pollo', 'pizze', 'kip, mozzarella, rode ui, paprika', 50, 'normaal', 38],
+      ['quattro', 'Quattro Formaggi', 'pizze', 'mozzarella, gorgonzola, parmigiano, fontina', 50, 'normaal', 27],
+      ['lasagne', 'Lasagne Bolognese', 'piatti', 'het recept van Nonna Falcone', 50, 'hoog', 9],
+      ['nachos', "Nacho's", 'stuzzichini', 'met gesmolten kaas en salsa', 50, 'laag', 64],
+      ['cappuccino', 'Cappuccino', 'bevande', 'Italiaanse espresso met melkschuim', 50, 'urgent', 6],
+      ['milkshake', 'Aardbeien Milkshake', 'bevande', 'verse aardbeien, vanille-ijs', 50, 'laag', 45],
+      ['vodka', 'Energy Vodka', 'bevande', 'alleen voor volwassenen', 50, 'stop', 52]
     ].map(([id, name, cat, desc, pay, priority, stock], i) => ({ id, name, cat, desc, price: 100, pay, priority, stock, target: 0, active: true, adult: id === 'vodka', order: i }));
     const P = id => products.find(p => p.id === id);
 
