@@ -13,7 +13,7 @@
     { img: 'kastje', title: 'Start aan de trap',
       text: 'Binnen, aan de <b>trap naar boven</b>, hangt een kastje. Kijk ernaar (oogje) en kies <b>Bestelbus pizza</b>.' },
     { img: 'bus', title: 'Neem de bestelbus',
-      text: 'De roze <b>bestelbus</b> staat klaar voor de pizzeria. Stap in en vertrek.' },
+      text: 'De rode <b>bestelbus</b> staat klaar voor de pizzeria. Stap in en vertrek.' },
     { img: 'kaart', title: 'Volg de marker',
       text: 'Open je kaart: <b>Bezorg: Locatie</b> toont het huis van de klant. Rijd erheen en verkoop je producten aan de NPC.' },
     { img: 'invullen', title: 'Vul het hier in',
