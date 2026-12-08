@@ -125,6 +125,8 @@ App.HOUSE_RULES = { MAX: 8000, DEFAULT: `## 1. Gedrag
 
 ## 6. Geld & kassa
 - Alles loopt via de kassa. Je rekent de prijzen van de menukaart en geeft geen eigen kortingen zonder toestemming van de leiding.
+- Op een factuur schrijf je enkel hoeveel eten en drinken het is, zo: **10x eten** en **10x drinken**. Niets anders.
+- Schrijf je iets anders op een factuur, of klopt het niet met wat de klant kreeg, dan volgen er **sancties**.
 
 ## 7. Afwezigheid
 - Ben je er niet, dan meld je dat op voorhand via het portaal (Afwezigheid).
