@@ -68,7 +68,24 @@
       return `
         ${C.pageHead({ eyebrow: 'Beheer', title: 'Instel<em>lingen</em>', sub: 'Algemene regels van de zaak en de koppeling met Discord. Enkel de (mede-)eigenaar kan dit aanpassen.' })}
 
-        <div class="grid g-2">
+        <form class="card maint-card ${st.maintenance ? 'on' : ''}" id="f-maint" autocomplete="off">
+          ${C.cardHead('Onderhoud', st.maintenance
+            ? `In onderhoud sinds ${U.ts(st.maintenanceTs)} · ${U.esc(L.memberName(st.maintenanceBy))}`
+            : 'Zet het portaal tijdelijk dicht, bv. als je iets aanpast of de zaak even gesloten is',
+            st.maintenance ? C.badge('In onderhoud', 'red', 'gear') : C.badge('Actief', 'green', 'check'), 'gear')}
+          <div class="card-pad" style="padding-top:0">
+            <div class="field"><label>Melding voor het team <span class="muted">(optioneel)</span></label>
+              <textarea class="input" name="text" maxlength="${App.MAINTENANCE.MAX}" rows="2" placeholder="${U.esc(App.MAINTENANCE.DEFAULT)}">${U.esc(st.maintenanceText || '')}</textarea>
+              <span class="hint">In onderhoud kan niemand inloggen of iets invoeren, behalve de (mede-)eigenaar. Discord blijft gewoon werken.</span></div>
+            <div class="flex mt" style="justify-content:flex-end">
+              ${st.maintenance
+                ? `<button type="button" class="btn" data-maint="text">${I('pencil', 15)}Melding bijwerken</button><button type="button" class="btn btn-primary" data-maint="off">${I('check', 15)}Onderhoud stoppen</button>`
+                : `<button type="button" class="btn btn-danger" data-maint="on">${I('gear', 15)}In onderhoud zetten</button>`}
+            </div>
+          </div>
+        </form>
+
+        <div class="grid g-2 mt">
           <form class="card" id="f-general">
             ${C.cardHead('Algemeen', 'Naam, regels en prijzen', '', 'gear')}
             <div class="card-pad form-grid" style="padding-top:0">
@@ -157,7 +174,17 @@
         if (!Object.keys(discord).length) return C.toast('Er is niets gewijzigd', 'red');
         App.run(() => store.saveSettings({ discord }), discord.token ? 'Bot gekoppeld' : 'Discord-instellingen opgeslagen');
       });
+      el.querySelector('#f-maint').addEventListener('submit', e => e.preventDefault());
       el.addEventListener('click', async e => {
+        const mb = e.target.closest('[data-maint]');
+        if (mb) {
+          const text = el.querySelector('#f-maint [name=text]').value;
+          if (mb.dataset.maint === 'off') return App.run(() => store.setMaintenance(false), 'Het portaal is weer open voor iedereen');
+          if (mb.dataset.maint === 'text') return App.run(() => store.setMaintenance(true, text), 'Onderhoudsmelding bijgewerkt');
+          const ok = await C.confirm({ title: 'Portaal in onderhoud zetten?', text: 'Iedereen behalve de (mede-)eigenaar ziet meteen het onderhoudsscherm en kan niets meer invoeren, tot je het onderhoud stopt.', confirm: 'In onderhoud zetten', danger: true });
+          if (ok) App.run(() => store.setMaintenance(true, text), 'Het portaal staat in onderhoud');
+          return;
+        }
         if (e.target.closest('[data-unbot]')) {
           const ok = await C.confirm({ title: 'Bot loskoppelen?', text: 'Het token wordt gewist en er komen geen logs meer in Discord. De kanaal-ID\'s blijven bewaard.', confirm: 'Loskoppelen', danger: true });
           if (ok) App.run(() => store.saveSettings({ discord: { token: null } }), 'Bot losgekoppeld');

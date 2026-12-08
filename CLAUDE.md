@@ -25,7 +25,7 @@ m7/m8 shopmedewerker, m9–m14 kok). Geen leeftijden in de demodata: de repo is 
   subscribe, me, can, member, product, login, loginDiscord, logout, logProduction, deleteEntry, setPriority, setStock,
   setAnnouncement, saveProduct, setProductActive, deleteProduct, payout, payoutAll, saveMember, setMemberActive,
   saveSettings, testDiscord, addAbsence, reviewAbsence, deleteAbsence, addWarn, deleteWarn,
-  saveIngredient, setIngredientStock, buyIngredients, deleteIngredient, saveRecipe, exportJson (+ demo: resetDemo; supabase: auth, setupOwner, recheck).
+  saveIngredient, setIngredientStock, buyIngredients, deleteIngredient, saveRecipe, setMaintenance, exportJson (+ demo: resetDemo; supabase: auth, setupOwner, recheck).
 - Supabase: elke actie = één `fn_*` database-functie die zelf rechten controleert en de logregel schrijft. Foutcodes
   (`raise exception 'GEEN_RECHT'`) = de sleutels van `App.ERR`. Lezen via RLS (enkel actieve leden), live via Realtime.
 - `ui/components.js` (`App.C`) — badges, kpi, modal, confirm, toast, grafiek. `App.run(fn, okMsg)` = store-actie met toast.
@@ -42,6 +42,9 @@ m7/m8 shopmedewerker, m9–m14 kok). Geen leeftijden in de demodata: de repo is 
   `products.recipe` = [{ ingredientId, qty }] per gemaakt stuk. `logProduction` trekt aantal × recept af (nooit onder 0) en bewaart het recept
   als momentopname in het item (`items[].recipe`), `deleteEntry` zet het terug. Boodschappenlijst = op of onder `min` (`L.ingInfo`, `L.canMake`).
   Hoeveelheden mogen 2 cijfers na de komma hebben (`_amount_ok`). Logtype `inkoop` → #beheer-logs. Live: `supabase/update-inkopen.sql`.
+- Onderhoud: `settings.maintenance` (+ `maintenanceText/Ts/By`, SQL `maintenance_*`). Aan/uit via `setMaintenance(on, text)` / `fn_set_maintenance`
+  (recht `instellingen`, kaart bovenaan Instellingen). Aan = iedereen zonder `instellingen` ziet enkel het onderhoudsscherm (`app.js`) en elke actie
+  faalt met `ONDERHOUD` (check in `_need` / demo `need`). Live: `supabase/update-onderhoud.sql`.
 - `supabase/reset.sql` = alles leegmaken (invoer, uitbetalingen, logs, afwezigheden, warns, productvoorraad); personeel, producten, recepten en instellingen blijven.
 - `logs` { id, ts, type, actorId, text (Discord-markdown met **vet**), data } — type → kanaal via `App.LOG_TYPES`.
   Een trigger (`_log_to_discord` → `_discord_send`, pg_net) post elke nieuwe logregel via de bot naar dat kanaal

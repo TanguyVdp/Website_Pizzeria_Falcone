@@ -244,7 +244,13 @@
   const product = id => db.products.find(p => p.id === id);
   const me = () => { const m = member(session); return m && m.active ? m : null; };
   const can = (perm, m = me()) => !!m && (App.L.role(m.role).perms || []).includes(perm);
-  const need = perm => { const m = me(); if (!m) fail('NIET_INGELOGD'); if (perm && !can(perm, m)) fail('GEEN_RECHT'); return m; };
+  const need = perm => {
+    const m = me();
+    if (!m) fail('NIET_INGELOGD');
+    if (perm && !can(perm, m)) fail('GEEN_RECHT');
+    if (db.settings.maintenance && !can('instellingen', m)) fail('ONDERHOUD');   // zelfde regel als _need in schema.sql
+    return m;
+  };
   const log = (type, text, data = {}) => {
     db.logs.unshift({ id: U.uid(), ts: Date.now(), type, actorId: session, text, data });
     if (db.logs.length > 1500) db.logs.length = 1500;
@@ -747,6 +753,20 @@
       log('inkoop', clean.length
         ? `**${m.name}** paste het recept van **${p.name}** aan: ${clean.map(x => ingText(x.qty, ingredient(x.ingredientId))).join(', ')}`
         : `**${m.name}** wiste het recept van **${p.name}**`, { productId });
+      emit();
+    },
+
+    /* --- onderhoud (zelfde regels als fn_set_maintenance) --- */
+    async setMaintenance(on, text) {
+      const m = need('instellingen');
+      await latency();
+      const st = db.settings, t = String(text || '').trim().slice(0, App.MAINTENANCE.MAX);
+      if (!!on === !!st.maintenance && (!on || t === (st.maintenanceText || ''))) return;
+      const was = !!st.maintenance;
+      Object.assign(st, on ? { maintenance: true, maintenanceText: t, maintenanceTs: was ? st.maintenanceTs : Date.now(), maintenanceBy: was ? st.maintenanceBy : m.id }
+                           : { maintenance: false, maintenanceText: '', maintenanceTs: null, maintenanceBy: null });
+      log('instelling', !on ? `**${m.name}** haalde het portaal uit onderhoud` : was ? `**${m.name}** paste de onderhoudsmelding aan` : `**${m.name}** zette het portaal in onderhoud`,
+        { maintenance: !!on });
       emit();
     },
 

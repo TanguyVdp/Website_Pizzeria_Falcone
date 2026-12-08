@@ -119,6 +119,7 @@
         undoMinutes: s.undo_minutes == null ? 15 : s.undo_minutes, gvlvPrice: num(s.gvlv_price),
         weekGoal: s.week_goal == null ? App.RULES.WEEK_GOAL : s.week_goal,
         rules: s.rules || null, rulesTs: t(s.rules_ts), rulesBy: s.rules_by || null,
+        maintenance: !!s.maintenance, maintenanceText: s.maintenance_text || '', maintenanceTs: t(s.maintenance_ts), maintenanceBy: s.maintenance_by || null,
         announcement: s.announcement_text ? { text: s.announcement_text, ts: t(s.announcement_ts), byId: s.announcement_by } : null,
         // enkel óf de bot gekoppeld is — het token zelf komt nooit naar de browser
         discord: {
@@ -155,6 +156,7 @@
     fn_buy_ingredients: ['ingredients', 'logs'],
     fn_delete_ingredient: ['ingredients', 'products', 'logs'],
     fn_save_recipe: ['products', 'logs'],
+    fn_set_maintenance: ['settings', 'logs'],
   };
 
   // Discord antwoordt pas na een paar seconden: daarna de status opnieuw ophalen
@@ -359,6 +361,9 @@
       }
       return act('fn_save_recipe', { p_product: productId, p_recipe: clean });
     },
+
+    /* --- onderhoud --- */
+    setMaintenance: (on, text) => act('fn_set_maintenance', { p_on: !!on, p_text: text || '' }),
 
     async testDiscord() {
       const n = await act('fn_discord_test');

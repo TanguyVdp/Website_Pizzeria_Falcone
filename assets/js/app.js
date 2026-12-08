@@ -117,6 +117,25 @@
       return;
     }
 
+    // onderhoud: iedereen behalve de (mede-)eigenaar ziet enkel het onderhoudsscherm
+    const st = store.db.settings;
+    if (st.maintenance && !store.can('instellingen')) {
+      lastPath = null;
+      root.innerHTML = `<div class="boot maint">
+        <img src="assets/img/logo-wbg.png" alt="">
+        <div class="maint-ic">${I('gear', 22)}</div>
+        <h2>Het portaal is in <em>onderhoud</em></h2>
+        <div class="boot-text">${U.esc(st.maintenanceText || App.MAINTENANCE.DEFAULT)}</div>
+        <div class="muted" style="font-size:12.5px">${st.maintenanceTs ? 'Sinds ' + U.ts(st.maintenanceTs) + ' · ' : ''}Deze pagina gaat vanzelf weer open zodra het klaar is.</div>
+        <div class="flex" style="gap:8px">
+          ${store.mode === 'demo' ? `<button class="btn" data-act="switch">${I('swap', 15)}Ander account</button>` : ''}
+          <button class="btn" data-act="logout">${I('logout', 15)}Uitloggen</button>
+        </div>
+      </div>`;
+      document.title = 'Onderhoud · Pizzeria Falcone';
+      return;
+    }
+
     let { path, query } = parseHash();
     let nav = allNav().find(n => n.id === path);
     let view = App.views[path];
@@ -143,7 +162,7 @@
     const el = document.createElement('div');
     el.className = 'view';
     if (lastPath === path) el.style.animation = 'none';
-    el.innerHTML = view.render(ctx);
+    el.innerHTML = (st.maintenance ? `<div class="maint-bar">${I('gear', 16)}<span class="grow"><b>Het portaal staat in onderhoud.</b> Enkel de (mede-)eigenaar kan het nu gebruiken, de rest ziet een onderhoudsscherm.</span><button class="btn btn-sm" data-act="maint-off">${I('check', 14)}Onderhoud stoppen</button></div>` : '') + view.render(ctx);
     host.replaceChildren(el);
     view.mount && view.mount(el, ctx);
 
@@ -166,6 +185,7 @@
       if (await C.confirm({ title: 'Uitloggen?', text: 'Je wordt afgemeld van het portaal.', confirm: 'Uitloggen' })) store.logout();
     }
     if (act === 'switch') store.logout();
+    if (act === 'maint-off') App.run(() => store.setMaintenance(false), 'Het portaal is weer open voor iedereen');
   });
 
   window.addEventListener('hashchange', App.render);

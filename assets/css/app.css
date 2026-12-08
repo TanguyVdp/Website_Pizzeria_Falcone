@@ -788,3 +788,13 @@ textarea.rules-edit { min-height: 420px; font-family: ui-monospace, Consolas, mo
   .ink-buy-row { flex-wrap: wrap; }
   .ink-buy-row .grow { flex-basis: 100%; }
 }
+
+/* ---------- Onderhoud ---------- */
+.boot.maint img { animation: none; width: 104px; height: 104px; }
+.boot.maint h2 { font-family: var(--f-serif); font-size: 30px; margin: 0; }
+.boot.maint h2 em { color: var(--red); }
+.boot.maint .boot-text { max-width: 440px; white-space: pre-line; }
+.maint-ic { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--gold-soft); color: var(--gold-dark); margin-top: -8px; }
+.maint-bar { display: flex; align-items: center; gap: 12px; padding: 12px 16px; margin-bottom: 18px; border-radius: 12px; background: var(--gold-soft); border: 1px solid #E8D3A6; color: #5E4211; font-size: 13px; }
+.maint-card.on { border-color: #E8B4AE; box-shadow: 0 0 0 3px rgba(176, 36, 29, .08); }
+@media (max-width: 560px) { .maint-bar { flex-wrap: wrap; } }

@@ -108,3 +108,5 @@ De bot staat in de ledenlijst als *offline*. Dat is normaal: hij post enkel beri
 - **Alles leegmaken** (opnieuw beginnen): draai `supabase/reset.sql` in de SQL Editor. Dat wist alle invoer, uitbetalingen,
   logs, afwezigheden en warns. Het personeel, de producten en prijzen, de recepten en de instellingen blijven staan.
   Dit kan je niet ongedaan maken: download eerst een back-up als je twijfelt.
+- **Onderhoud** (portaal tijdelijk dichtzetten): draai één keer `supabase/update-onderhoud.sql`. Daarna zet je het aan en uit bij
+  **Instellingen → Onderhoud**. Zolang het aanstaat, ziet iedereen behalve de (mede-)eigenaar een onderhoudsscherm en kan niemand iets invoeren.

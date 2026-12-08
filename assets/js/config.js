@@ -165,6 +165,10 @@ App.INKOPEN = {
   UNITS: ['stuks', 'kg', 'gram', 'liter', 'zakken', 'dozen', 'flessen', 'blikken']
 };
 
+// Onderhoud: de (mede-)eigenaar (recht instellingen) zet het portaal in onderhoud. Iedereen anders ziet dan enkel
+// het onderhoudsscherm en kan niets doen (de database weigert met ONDERHOUD, zie _need in schema.sql).
+App.MAINTENANCE = { MAX: 300, DEFAULT: 'We zijn het portaal aan het bijwerken. Zo dadelijk ben je weer welkom!' };
+
 // Warns: enkel wie personeel beheert geeft warns; je ziet je eigen warns, de leiding ziet alles.
 // Een warn vervalt na DAYS dagen. 1 actieve warn = rol "Warn 1", 2 = "Warn 2", de 3de = ontslagen (op inactief).
 // ⚠️ zelfde regels in schema.sql (fn_add_warn, _warn_roles_sync)
@@ -211,5 +215,6 @@ App.ERR = {
   ZELF: 'Je kan jezelf geen warn geven.',
   ONGELDIG_ROL_ID: 'Een server- of rol-ID bestaat uit 17 tot 20 cijfers (rechtsklik → ID kopiëren).',
   DB_VEROUDERD: 'De database kent dit nog niet. Draai de nieuwste supabase/schema.sql opnieuw in Supabase (SQL Editor → Run) en probeer opnieuw.',
-  AL_INGESTELD: 'Het portaal is al opgestart: vraag de eigenaar om je toe te voegen.'
+  AL_INGESTELD: 'Het portaal is al opgestart: vraag de eigenaar om je toe te voegen.',
+  ONDERHOUD: 'Het portaal staat in onderhoud. Probeer het later opnieuw.'
 };

@@ -105,6 +105,11 @@ alter table settings add column if not exists week_goal int not null default 400
 alter table settings add column if not exists rules    text check (char_length(rules) <= 8000);   -- huisregels (leeg = standaardtekst van de site)
 alter table settings add column if not exists rules_ts timestamptz;
 alter table settings add column if not exists rules_by uuid references members(id) on delete set null;
+-- onderhoud: enkel de (mede-)eigenaar kan het portaal dan nog gebruiken (zie _need)
+alter table settings add column if not exists maintenance      boolean not null default false;
+alter table settings add column if not exists maintenance_text text check (char_length(maintenance_text) <= 300);
+alter table settings add column if not exists maintenance_ts   timestamptz;
+alter table settings add column if not exists maintenance_by   uuid references members(id) on delete set null;
 insert into settings (id) values (true) on conflict do nothing;
 
 -- Discord-bot: het token is geheim, enkel de database zelf leest het (geen leesrechten voor de site)
@@ -217,6 +222,10 @@ begin
   select * into v from members where active and discord_id = _my_discord();
   if v.id is null then raise exception 'NIET_INGELOGD'; end if;
   if p_perm is not null and not (p_perm = any(_perms(v.role))) then raise exception 'GEEN_RECHT'; end if;
+  -- onderhoud: iedereen behalve de (mede-)eigenaar kan niets doen
+  if coalesce((select maintenance from settings where id), false) and not ('instellingen' = any(_perms(v.role))) then
+    raise exception 'ONDERHOUD';
+  end if;
   return v;
 end $$;
 
@@ -1293,6 +1302,27 @@ begin
   perform _log('inkoop', v_me.id, case when v_txt is null then '**' || v_me.name || '** wiste het recept van **' || v_p.name || '**'
                else '**' || v_me.name || '** paste het recept van **' || v_p.name || '** aan: ' || v_txt end,
                jsonb_build_object('productId', v_p.id));
+end $$;
+
+-- ---------- onderhoud ----------
+-- aan of uit, met een melding voor het team. Opnieuw aan met een andere tekst = enkel de melding bijwerken
+create or replace function fn_set_maintenance(p_on boolean, p_text text default '') returns void
+language plpgsql security definer set search_path = public, auth as $$
+declare v_me members := _need('instellingen'); v_was boolean; v_old text; v_t text := left(trim(coalesce(p_text, '')), 300);
+begin
+  select maintenance, coalesce(maintenance_text, '') into v_was, v_old from settings where id;
+  if coalesce(p_on, false) then
+    if v_was and v_old = v_t then return; end if;
+    update settings set maintenance = true, maintenance_text = nullif(v_t, ''),
+           maintenance_ts = case when v_was then maintenance_ts else now() end,
+           maintenance_by = case when v_was then maintenance_by else v_me.id end where id;
+    perform _log('instelling', v_me.id, '**' || v_me.name || '** ' || case when v_was then 'paste de onderhoudsmelding aan' else 'zette het portaal in onderhoud' end,
+                 jsonb_build_object('maintenance', true));
+  else
+    if not v_was then return; end if;
+    update settings set maintenance = false, maintenance_text = null, maintenance_ts = null, maintenance_by = null where id;
+    perform _log('instelling', v_me.id, '**' || v_me.name || '** haalde het portaal uit onderhoud', jsonb_build_object('maintenance', false));
+  end if;
 end $$;
 
 -- ---------- uitbetalingen ----------
