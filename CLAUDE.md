@@ -80,6 +80,8 @@ Rollen: enkel eigenaar, mede-eigenaar, manager en kok (leverancier/shopmedewerke
   (pay/active/name/cat/sort_order) + na elke `fn_save_settings`. Live: `supabase/update-loon.sql` (koppelt ook meteen het kanaal-ID).
 - `#promo` (Discord #ad-berichten) = één bericht met hoe je de zaak promoot: `/ad2` + het verhaal van nu (codeblok) en de berichten voor het
   advertentiekanaal van de stad. Vaste tekst in `_promo_body()` (nieuw verhaal = functie aanpassen), `_promo_sync()` PATCHt als het veranderde. Live: `supabase/update-promo.sql`.
+- `#outfit` (Discord #werkkleding) = één bericht met `assets/img/werkkleding.png` (uit `Foto's/Werkkleding.png`), outfitcode per functie
+  (Pizza_Werkn kok, Pizza_Mana manager, Pizza_Eig (mede-)eigenaar) en afspraken: `_outfit_body()` / `_outfit_sync()`. Codes staan ook in de huisregels (blok 2). Live: `supabase/update-outfit.sql`.
 - Huisregels: pagina `views/regels.js` (groep Team). Tekst = `settings.rules` (SQL `rules`, `rules_ts`, `rules_by`), leeg = `App.HOUSE_RULES.DEFAULT`.
   Opmaak: `## 1. Titel` = blok, `- ` = regel, `**vet**`. Enkel recht `instellingen` bewerkt (via `saveSettings({ rules })`).
   Discord `#regels` = één bericht met embeds (banner + één per blok) via `_regels_sync()` / `_regels_body()`; standaardtekst ook in SQL (`_rules_default`).

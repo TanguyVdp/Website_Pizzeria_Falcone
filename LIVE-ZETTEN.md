@@ -118,3 +118,4 @@ De bot staat in de ledenlijst als *offline*. Dat is normaal: hij post enkel beri
 - **#loon-uitleg** (hoe het loon werkt: bedrag per gemaakt product, uitbetaling en het weekminimum): draai één keer `supabase/update-loon.sql`.
   Het kanaal wordt daarin meteen gekoppeld en de bot plaatst het bericht. Verander je later de uitbetaling of het weekdoel, dan past de bot het zelf aan.
 - **Promotie** (hoe je de zaak promoot met `/ad2` en op Discord): draai één keer `supabase/update-promo.sql`. Het kanaal wordt meteen gekoppeld en de bot plaatst het bericht.
+- **Werkkleding** (foto, outfitcodes en afspraken; zet ook de codes in de huisregels): draai één keer `supabase/update-outfit.sql`. Het kanaal wordt meteen gekoppeld.

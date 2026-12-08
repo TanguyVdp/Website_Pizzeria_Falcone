@@ -96,6 +96,7 @@ App.DISCORD_CHANNELS = [
   { id: 'afwezig',        group: 'Team', hint: 'Eén bericht met wie nu afwezig is en wie binnenkort (komende 14 dagen), de bot werkt het zelf bij. "Momenteel niemand afwezig" als er niemand is' },
   { id: 'loon',           group: 'Team', hint: 'Eén bericht met de banner en hoe het loon werkt: bedrag per gemaakt product, invoeren, uitbetaling en het weekminimum (bv. #loon-uitleg)' },
   { id: 'promo',          group: 'Team', hint: 'Eén bericht met hoe je de zaak promoot: in de stad met /ad2 (met het verhaal) en op Discord (bv. #ad-berichten)' },
+  { id: 'outfit',         group: 'Team', hint: 'Eén bericht met de foto van de werkkleding, de outfitcode per functie en de afspraken (bv. #werkkleding)' },
   { id: 'links',          group: 'Team', hint: 'Eén bericht met de banner, de link naar het portaal en een korte uitleg hoe het werkt (bv. #belangrijke-links)' }
 ];
 
@@ -109,7 +110,7 @@ App.HOUSE_RULES = { MAX: 8000, DEFAULT: `## 1. Gedrag
 - In dienst help je klanten: niet AFK achter de toonbank.
 
 ## 2. Outfit
-- In de zaak draag je altijd de outfit van Pizzeria Falcone. **De outfitcode volgt nog.**
+- In de zaak draag je altijd de werkkleding van jouw functie: outfitcode **Pizza_Werkn** (werknemer), **Pizza_Mana** (management) of **Pizza_Eig** (eigenaar).
 - In outfit vertegenwoordig je de zaak: niets illegaals in je werkkledij.
 
 ## 3. Eten & drinken
