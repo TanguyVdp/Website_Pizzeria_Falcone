@@ -77,7 +77,7 @@
                       <span class="ic-go">${I('chevronRight', 18)}</span>
                     </button>`).join('')}
                 </div>
-                <div class="login-foot">${I('info', 15)}<span>Dit is een preview met demodata die enkel in jouw browser staat. Kies een account om de site te bekijken zoals die persoon hem ziet: de eigenaar ziet het volledige beheer, een kok of leverancier alleen de keuken.</span></div>
+                <div class="login-foot">${I('info', 15)}<span>Dit is een preview met demodata die enkel in jouw browser staat. Kies een account om de site te bekijken zoals die persoon hem ziet: de eigenaar ziet het volledige beheer, een kok alleen de keuken.</span></div>
               ` : livePanel()}
             </div>
           </section>

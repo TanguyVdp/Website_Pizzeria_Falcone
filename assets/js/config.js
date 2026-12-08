@@ -61,8 +61,6 @@ App.ROLES = [
   { id: 'eigenaar',   label: 'Eigenaar', plural: 'Eigenaars', emoji: '👑',    icon: 'crown',  tone: 'gold',  perms: ['beheer', 'personeel', 'instellingen'] },
   { id: 'mede-eigenaar', label: 'Mede-eigenaar', plural: 'Mede-eigenaars', emoji: '🤝', icon: 'crown', tone: 'gold', perms: ['beheer', 'personeel', 'instellingen'] },
   { id: 'manager',    label: 'Manager', plural: 'Managers', emoji: '📋',     icon: 'star',   tone: 'red',   perms: ['beheer', 'personeel'] },
-  { id: 'leverancier', label: 'Leverancier', plural: 'Leveranciers', emoji: '🚚', icon: 'truck', tone: 'blurple', perms: [] },
-  { id: 'shopmedewerker', label: 'Shopmedewerker', plural: 'Shopmedewerkers', emoji: '🛒', icon: 'store', tone: 'muted', perms: [] },
   { id: 'kok',        label: 'Kok', plural: 'Koks', emoji: '👨‍🍳',         icon: 'chef',   tone: 'green', perms: [] }
 ];
 

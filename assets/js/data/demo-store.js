@@ -9,7 +9,7 @@
   const U = App.U;
   const KEY = App.CONFIG.STORAGE_KEY;
   const SKEY = KEY + '-sessie';
-  const VERSION = 14;
+  const VERSION = 15;
   const DAY = 864e5;
   const listeners = new Set();
   let db = null;
@@ -34,10 +34,10 @@
       ['m2', 'Lenny F.', 'mede-eigenaar', '301928475610293847', 140],
       ['m3', 'Rico F.', 'manager', '419283746501928374', 110],
       ['m4', 'Jeffry F.', 'manager', '520193847561029384', 95],
-      ['m5', 'Ralph F.', 'leverancier', '612039485761029348', 80],
-      ['m6', 'Tycho K.', 'leverancier', '701928374650192837', 60],
-      ['m7', 'Sem K.', 'shopmedewerker', '812039475610293847', 45],
-      ['m8', 'Stijn T.', 'shopmedewerker', '903817264510293846', 30],
+      ['m5', 'Ralph F.', 'kok', '612039485761029348', 80],
+      ['m6', 'Tycho K.', 'kok', '701928374650192837', 60],
+      ['m7', 'Sem K.', 'kok', '812039475610293847', 45],
+      ['m8', 'Stijn T.', 'kok', '903817264510293846', 30],
       ['m9', 'Ivar S.', 'kok', '357201948561029384', 120],
       ['m10', 'Mike W.', 'kok', '468120395847102938', 100],
       ['m11', 'Kees A.', 'kok', '579310284756102934', 70],
@@ -158,7 +158,7 @@
 
     const extra = (ts, type, actorId, text) => logs.push({ id: U.uid(), ts, type, actorId, text, data: {} });
     extra(at(9, 19, 4), 'personeel', 'm1', '**Bob F.** voegde **Salih S.** toe als Kok');
-    extra(at(5, 18, 12), 'personeel', 'm2', '**Lenny F.** wijzigde de rol van **Jeffry F.**: Leverancier → Manager');
+    extra(at(5, 18, 12), 'personeel', 'm2', '**Lenny F.** wijzigde de rol van **Jeffry F.**: Kok → Manager');
     extra(at(3, 17, 40), 'product', 'm1', '**Bob F.** wijzigde **Quattro Formaggi**: uitbetaling € 30 → € 35');
     extra(at(2, 16, 30), 'inkoop', 'm5', '**Ralph F.** kocht in: 1.500× Pizzadeeg, 250 kg Mozzarella, 80 liter Tomatensaus');
     extra(at(1, 15, 10), 'inkoop', 'm3', '**Rico F.** zette de voorraad van **Kaasmix (4 kazen)** op 0 kg (was 6,5)');

@@ -33,12 +33,16 @@ create table if not exists members (
   name       text not null check (char_length(name) between 2 and 40),
   discord_id text unique check (discord_id ~ '^\d{17,20}$'),   -- leeg = staat al in de lijst, kan nog niet inloggen
   role       text not null default 'kok'
-             check (role in ('eigenaar', 'mede-eigenaar', 'manager', 'leverancier', 'shopmedewerker', 'kok')),
+             check (role in ('eigenaar', 'mede-eigenaar', 'manager', 'kok')),
   active     boolean not null default true,
   note       text not null default '',
   joined_at  timestamptz not null default now()
 );
-alter table members alter column discord_id drop not null;   -- oudere installaties: Discord-ID mag (voorlopig) leeg zijn
+alter table members alter column discord_id drop not null;
+-- enkel nog eigenaar, mede-eigenaar, manager en kok. Wie leverancier of shopmedewerker was, wordt kok
+update members set role = 'kok' where role not in ('eigenaar', 'mede-eigenaar', 'manager', 'kok');
+alter table members drop constraint if exists members_role_check;
+alter table members add constraint members_role_check check (role in ('eigenaar', 'mede-eigenaar', 'manager', 'kok'));   -- oudere installaties: Discord-ID mag (voorlopig) leeg zijn
 
 create table if not exists products (
   id          uuid primary key default gen_random_uuid(),
@@ -310,7 +314,7 @@ $$;
 create or replace function _role_label(p text) returns text
 language sql immutable as $$
   select case p when 'eigenaar' then 'Eigenaar' when 'mede-eigenaar' then 'Mede-eigenaar' when 'manager' then 'Manager'
-                when 'leverancier' then 'Leverancier' when 'shopmedewerker' then 'Shopmedewerker' when 'kok' then 'Kok' else p end;
+                when 'kok' then 'Kok' else p end;
 $$;
 
 create or replace function _cat_label(p text) returns text
@@ -325,13 +329,13 @@ language sql immutable as $$ select regexp_replace(trim(coalesce(p, '')), '\s+',
 create or replace function _role_emoji(p text) returns text
 language sql immutable as $$
   select case p when 'eigenaar' then '👑' when 'mede-eigenaar' then '🤝' when 'manager' then '📋'
-                when 'leverancier' then '🚚' when 'shopmedewerker' then '🛒' when 'kok' then '👨‍🍳' else '•' end;
+                when 'kok' then '👨‍🍳' else '•' end;
 $$;
 
 create or replace function _role_plural(p text) returns text
 language sql immutable as $$
   select case p when 'eigenaar' then 'Eigenaars' when 'mede-eigenaar' then 'Mede-eigenaars' when 'manager' then 'Managers'
-                when 'leverancier' then 'Leveranciers' when 'shopmedewerker' then 'Shopmedewerkers' when 'kok' then 'Koks' else p end;
+                when 'kok' then 'Koks' else p end;
 $$;
 
 create or replace function _reason_label(p text) returns text
@@ -457,7 +461,7 @@ language plpgsql stable security definer set search_path = public as $$
 declare v_today date := _today(); v text := '## 🍕 Pizzeria Falcone · Ledenlijst'; g record; r record; v_total int := 0; v_afw int := 0;
 begin
   for g in select role, count(*) as n from members where active group by role
-           order by array_position(array['eigenaar', 'mede-eigenaar', 'manager', 'leverancier', 'shopmedewerker', 'kok'], role) loop
+           order by array_position(array['eigenaar', 'mede-eigenaar', 'manager', 'kok'], role) loop
     v := v || E'\n\n**' || _role_emoji(g.role) || ' ' || case when g.n = 1 then _role_label(g.role) else _role_plural(g.role) end || '**';
     for r in select m.name, m.discord_id,
                     (select max(a.date_to) from absences a where a.member_id = m.id and a.status <> 'afgekeurd'
@@ -1363,7 +1367,7 @@ create or replace function fn_save_member(p_id uuid, p_name text, p_discord_id t
 language plpgsql security definer set search_path = public, auth as $$
 declare
   v_me members := _need('personeel'); v_name text := _clean(p_name); v_discord text := nullif(trim(coalesce(p_discord_id, '')), '');
-  v_role text := case when p_role in ('eigenaar', 'mede-eigenaar', 'manager', 'leverancier', 'shopmedewerker', 'kok') then p_role else 'kok' end;
+  v_role text := case when p_role in ('eigenaar', 'mede-eigenaar', 'manager', 'kok') then p_role else 'kok' end;
   v_owner boolean := 'instellingen' = any(_perms(v_me.role));
   v_t members; v_new members; v_changes text[] := '{}';
 begin
