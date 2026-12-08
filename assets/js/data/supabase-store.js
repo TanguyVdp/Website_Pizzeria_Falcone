@@ -33,7 +33,7 @@
   const auth = { status: 'anon', discordId: null, memberId: null, discordName: null };
   const empty = () => ({
     members: [], products: [], entries: [], payouts: [], logs: [], absences: [], warns: [], ingredients: [], noIngredients: false,
-    settings: { name: 'Pizzeria Falcone', tagline: '', undoMinutes: 15, gvlvPrice: 200, weekGoal: App.RULES.WEEK_GOAL, announcement: null, discord: { bot: false, botId: '', channels: Object.fromEntries(CHANNELS.map(c => [c, ''])), status: {}, guildId: '', roles: Object.fromEntries(ROLES.map(r => [r, ''])), roleStatus: {} } }
+    settings: { name: 'Pizzeria Falcone', tagline: '', undoMinutes: 15, weekGoal: App.RULES.WEEK_GOAL, announcement: null, discord: { bot: false, botId: '', channels: Object.fromEntries(CHANNELS.map(c => [c, ''])), status: {}, guildId: '', roles: Object.fromEntries(ROLES.map(r => [r, ''])), roleStatus: {} } }
   });
   let db = empty();
 
@@ -116,7 +116,7 @@
       hasRules = !data || 'rules' in data;
       db.settings = {
         name: s.name || 'Pizzeria Falcone', tagline: s.tagline || '',
-        undoMinutes: s.undo_minutes == null ? 15 : s.undo_minutes, gvlvPrice: num(s.gvlv_price),
+        undoMinutes: s.undo_minutes == null ? 15 : s.undo_minutes,
         weekGoal: s.week_goal == null ? App.RULES.WEEK_GOAL : s.week_goal,
         rules: s.rules || null, rulesTs: t(s.rules_ts), rulesBy: s.rules_by || null,
         maintenance: !!s.maintenance, maintenanceText: s.maintenance_text || '', maintenanceTs: t(s.maintenance_ts), maintenanceBy: s.maintenance_by || null,

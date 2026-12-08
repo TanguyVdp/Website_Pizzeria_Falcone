@@ -73,7 +73,7 @@ Rollen: enkel eigenaar, mede-eigenaar, manager en kok (leverancier/shopmedewerke
 - Huisregels: pagina `views/regels.js` (groep Team). Tekst = `settings.rules` (SQL `rules`, `rules_ts`, `rules_by`), leeg = `App.HOUSE_RULES.DEFAULT`.
   Opmaak: `## 1. Titel` = blok, `- ` = regel, `**vet**`. Enkel recht `instellingen` bewerkt (via `saveSettings({ rules })`).
   Discord `#regels` = één bericht met embeds (banner + één per blok) via `_regels_sync()` / `_regels_body()`; standaardtekst ook in SQL (`_rules_default`).
-- `settings` { name, tagline, undoMinutes, gvlvPrice, weekGoal (stuks/persoon/week, 0 = geen; SQL `week_goal`), announcement,
+- `settings` { name, tagline, undoMinutes, weekGoal (stuks/persoon/week, 0 = geen; SQL `week_goal`), announcement,
   discord: { bot: bool, botId, channels: { kanaal: kanaal-ID | '' }, status: { kanaal: { code, error, ts } },
   guildId, roles: { 'warn-1': rol-ID | '' }, roleStatus: { rol: { code, error, ts } } } }
   (live gevuld door `fn_discord_status`; `status` = antwoord van Discord op het laatste bericht, uit `net._http_response`).

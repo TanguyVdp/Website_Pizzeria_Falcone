@@ -473,9 +473,6 @@ select.input { padding-right: 32px; appearance: none; background-image: url("dat
 .mi-dots { flex: 1; border-bottom: 2px dotted var(--gold); transform: translateY(-5px); min-width: 20px; }
 .mi-price { font-family: var(--f-serif); font-weight: 700; color: var(--red); font-size: 20px; white-space: nowrap; }
 .mi-desc { font-family: var(--f-script); font-style: italic; color: var(--ink-2); font-size: 16.5px; margin-top: 1px; }
-.menu-gv { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 44px auto 0; padding: 12px 20px; border: 1.5px solid var(--green); border-radius: 10px; max-width: 640px; font-family: var(--f-script); font-size: 19px; }
-.menu-gv .gv { background: var(--green); color: #fff; font-family: var(--f-serif); font-weight: 700; font-size: 13px; padding: 3px 9px; border-radius: 5px; }
-.menu-gv b { font-family: var(--f-serif); color: var(--red); font-size: 20px; }
 .menu-end { text-align: center; margin-top: 30px; }
 .menu-end .diamond { display: flex; align-items: center; gap: 14px; color: var(--gold); }
 .menu-end .diamond::before, .menu-end .diamond::after { content: ''; flex: 1; height: 1px; background: rgba(192, 138, 46, .6); }

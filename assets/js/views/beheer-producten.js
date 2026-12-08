@@ -74,8 +74,7 @@
           </table></div>
           <div class="card-foot">${I('info', 14)}<span class="grow">Prijswijzigingen gelden enkel voor nieuwe invoer — wat al geregistreerd is, houdt de prijs van dat moment. Zo klopt elke uitbetaling.</span></div>
         </div>
-
-        <div class="info-box mt">${I('tag', 16)}<div><b>Glutenvrij &amp; lactosevrij</b> — op de menukaart staat dat elk GV·LV-product ${U.eur(db.settings.gvlvPrice)} kost. Die prijs pas je aan bij <a href="#/beheer/instellingen" style="color:var(--red);font-weight:650">Instellingen</a>${store.can('instellingen') ? '' : ' (enkel (mede-)eigenaar)'}.</div></div>`;
+`;
     },
     mount(el) {
       el.addEventListener('click', async e => {

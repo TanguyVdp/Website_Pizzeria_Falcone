@@ -99,7 +99,6 @@ create table if not exists settings (
   name            text not null default 'Pizzeria Falcone',
   tagline         text not null default 'La Famiglia · Est. 1962 · Napoli',
   undo_minutes    int  not null default 15 check (undo_minutes between 0 and 1440),
-  gvlv_price      numeric(12,2) not null default 200 check (gvlv_price >= 0),
   announcement_text text,
   announcement_ts   timestamptz,
   announcement_by   uuid references members(id) on delete set null
@@ -114,6 +113,7 @@ alter table settings add column if not exists maintenance      boolean not null 
 alter table settings add column if not exists maintenance_text text check (char_length(maintenance_text) <= 300);
 alter table settings add column if not exists maintenance_ts   timestamptz;
 alter table settings add column if not exists maintenance_by   uuid references members(id) on delete set null;
+alter table settings drop column if exists gvlv_price;   -- glutenvrij en lactosevrij bestaat niet meer
 insert into settings (id) values (true) on conflict do nothing;
 
 -- Discord-bot: het token is geheim, enkel de database zelf leest het (geen leesrechten voor de site)
@@ -1419,11 +1419,11 @@ begin
 end $$;
 
 -- ---------- instellingen ----------
--- p_patch: { name, tagline, undoMinutes, gvlvPrice, weekGoal, rules,
+-- p_patch: { name, tagline, undoMinutes, weekGoal, rules,
 --            discord: { token: "…" (nieuw) | "" (behouden) | null (loskoppelen), channels: { kanaal: "kanaal-ID" | "" (loskoppelen) } } }
 create or replace function fn_save_settings(p_patch jsonb) returns void
 language plpgsql security definer set search_path = public, auth as $$
-declare v_me members := _need('instellingen'); v_n text; v_u int; v_g numeric; v_d jsonb; v_k text; v_v text; v_tok text; v_changes text[] := '{}'; v_roles boolean := false;
+declare v_me members := _need('instellingen'); v_n text; v_u int; v_d jsonb; v_k text; v_v text; v_tok text; v_changes text[] := '{}'; v_roles boolean := false;
 begin
   if p_patch ? 'name' then
     v_n := _clean(p_patch ->> 'name');
@@ -1435,11 +1435,6 @@ begin
     v_u := _int(p_patch ->> 'undoMinutes');
     if v_u is null or v_u not between 0 and 1440 then raise exception 'ONGELDIGE_INSTELLING'; end if;
     update settings set undo_minutes = v_u where id;
-  end if;
-  if p_patch ? 'gvlvPrice' then
-    begin v_g := replace(p_patch ->> 'gvlvPrice', ',', '.')::numeric; exception when others then v_g := null; end;
-    if v_g is null or v_g < 0 or v_g > 10000000 then raise exception 'ONGELDIGE_PRIJS'; end if;
-    update settings set gvlv_price = v_g where id;
   end if;
   if p_patch ? 'weekGoal' then
     v_u := _int(p_patch ->> 'weekGoal');
@@ -1854,9 +1849,8 @@ select * from (values
   ('Quattro Formaggi',    'pizze',       'mozzarella, gorgonzola, parmigiano, fontina',   100, 60, 'normaal', 0, false, 3),
   ('Lasagne Bolognese',   'piatti',      'het recept van Nonna Falcone',                  100, 60, 'normaal', 0, false, 4),
   ('Nacho''s',            'stuzzichini', 'met gesmolten kaas en salsa',                   100, 60, 'normaal', 0, false, 5),
-  ('Tiramisu',            'stuzzichini', 'mascarpone, espresso, cacao',                   100, 60, 'normaal', 0, false, 6),
-  ('Cappuccino',          'bevande',     'Italiaanse espresso met melkschuim',            100, 60, 'normaal', 0, false, 7),
-  ('Aardbeien Milkshake', 'bevande',     'verse aardbeien, vanille-ijs',                  100, 60, 'normaal', 0, false, 8),
-  ('Energy Vodka',        'bevande',     'alleen voor volwassenen',                       100, 60, 'normaal', 0, true,  9)
+  ('Cappuccino',          'bevande',     'Italiaanse espresso met melkschuim',            100, 60, 'normaal', 0, false, 6),
+  ('Aardbeien Milkshake', 'bevande',     'verse aardbeien, vanille-ijs',                  100, 60, 'normaal', 0, false, 7),
+  ('Energy Vodka',        'bevande',     'alleen voor volwassenen',                       100, 60, 'normaal', 0, true,  8)
 ) as v(name, cat, description, price, pay, priority, target, adult, sort_order)
 where not exists (select 1 from products);

@@ -9,7 +9,7 @@
   const U = App.U;
   const KEY = App.CONFIG.STORAGE_KEY;
   const SKEY = KEY + '-sessie';
-  const VERSION = 15;
+  const VERSION = 16;
   const DAY = 864e5;
   const listeners = new Set();
   let db = null;
@@ -53,7 +53,6 @@
       ['quattro', 'Quattro Formaggi', 'pizze', 'mozzarella, gorgonzola, parmigiano, fontina', 60, 'normaal', 27],
       ['lasagne', 'Lasagne Bolognese', 'piatti', 'het recept van Nonna Falcone', 60, 'hoog', 9],
       ['nachos', "Nacho's", 'stuzzichini', 'met gesmolten kaas en salsa', 60, 'laag', 64],
-      ['tiramisu', 'Tiramisu', 'stuzzichini', 'mascarpone, espresso, cacao', 60, 'normaal', 22],
       ['cappuccino', 'Cappuccino', 'bevande', 'Italiaanse espresso met melkschuim', 60, 'urgent', 6],
       ['milkshake', 'Aardbeien Milkshake', 'bevande', 'verse aardbeien, vanille-ijs', 60, 'laag', 45],
       ['vodka', 'Energy Vodka', 'bevande', 'alleen voor volwassenen', 60, 'stop', 52]
@@ -72,7 +71,6 @@
       ['lasagnevel', 'Lasagnevellen', 'dozen', 45, 20],
       ['gehakt', 'Gehakt', 'kg', 75, 30],
       ['chips', 'Tortillachips', 'zakken', 160, 60],
-      ['mascarpone', 'Mascarpone', 'kg', 55, 25],
       ['koffie', 'Koffiebonen', 'kg', 6, 8],
       ['melk', 'Melk', 'liter', 260, 100],
       ['aardbei', 'Aardbeien', 'kg', 80, 30],
@@ -88,7 +86,6 @@
       quattro: [['deeg', 1], ['mozza', .1], ['kaasmix', .15]],
       lasagne: [['lasagnevel', .1], ['gehakt', .15], ['saus', .15], ['mozza', .05]],
       nachos: [['chips', .25], ['kaasmix', .05]],
-      tiramisu: [['mascarpone', .1], ['koffie', .01]],
       cappuccino: [['koffie', .02], ['melk', .15]],
       milkshake: [['aardbei', .1], ['ijs', .15], ['melk', .2]],
       vodka: [['vodka', .1], ['energy', 1]]
@@ -202,7 +199,6 @@
         name: 'Pizzeria Falcone',
         tagline: 'La Famiglia · Est. 1962 · Napoli',
         undoMinutes: App.RULES.UNDO_MINUTES,
-        gvlvPrice: 200,
         weekGoal: App.RULES.WEEK_GOAL,
         announcement: {
           text: 'Er komt vanavond een groot event aan de pier — we hebben véél Margherita en Cappuccino nodig. Energy Vodka even niet maken tot nieuwe voorraad binnen is. Grazie mille!',
@@ -519,7 +515,6 @@
       if (patch.name !== undefined) { const n = cleanName(patch.name); if (n.length < 2) fail('ONGELDIGE_NAAM'); st.name = n; }
       if (patch.tagline !== undefined) st.tagline = String(patch.tagline).trim().slice(0, 80);
       if (patch.undoMinutes !== undefined) { const u = int(patch.undoMinutes, 0, 1440); if (u == null) fail('ONGELDIGE_INSTELLING'); st.undoMinutes = u; }
-      if (patch.gvlvPrice !== undefined) { const g = money(patch.gvlvPrice); if (g == null) fail('ONGELDIGE_PRIJS'); st.gvlvPrice = g; }
       let rulesOnly = false;
       if (patch.rules !== undefined) {
         const r = String(patch.rules || '').replace(/\r/g, '').trim();

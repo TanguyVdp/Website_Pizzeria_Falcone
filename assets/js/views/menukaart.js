@@ -50,7 +50,6 @@
             <div>${left.map(g => section(g)).join('')}</div>
             <div>${right.map(g => section(g)).join('')}</div>
           </div>
-          <div class="menu-gv"><span class="gv">GV · LV</span><span>Glutenvrij &amp; lactosevrij? Dan kost elk product <b>${U.eur(st.gvlvPrice)}</b></span></div>
           <div class="menu-end">
             <div class="diamond">◆</div>
             <div class="buon">Buon appetito!</div>
