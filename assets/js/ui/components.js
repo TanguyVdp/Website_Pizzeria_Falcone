@@ -64,6 +64,17 @@
       </div>`).join('')}</div>`;
   };
 
+  // liggende staven, gesorteerd van groot naar klein: rows = [{ label, value, sub, tip }]
+  C.hbars = (rows, { fmt = U.num } = {}) => {
+    const max = Math.max(1, ...rows.map(r => r.value));
+    return `<div class="hbars">${rows.map(r => `
+      <div class="hb" title="${U.esc(r.tip || `${r.label}: ${fmt(r.value)}`)}">
+        <span class="hb-l">${U.esc(r.label)}</span>
+        <span class="hb-track"><span class="hb-bar" style="width:${Math.max(1, r.value / max * 100).toFixed(1)}%"></span></span>
+        <span class="hb-v"><b>${fmt(r.value)}</b>${r.sub ? `<small>${r.sub}</small>` : ''}</span>
+      </div>`).join('')}</div>`;
+  };
+
   C.feedItem = log => {
     const t = App.LOG_TYPES[log.type] || App.LOG_TYPES.instelling;
     const amount = log.data && log.data.amount && log.type === 'productie' ? ` · <span class="money">${U.eur(log.data.amount)}</span>` : '';

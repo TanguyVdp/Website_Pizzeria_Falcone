@@ -13,6 +13,7 @@
       // als op product gefilterd: tel enkel dat product
       const focus = f.product ? (s.byProduct[f.product] || { qty: 0, amount: 0 }) : s;
       const people = new Set(list.map(e => e.memberId)).size;
+      const period = { vandaag: 'vandaag', week: 'deze week', vorige: 'vorige week', maand: 'de laatste 30 dagen' }[f.period] || '';
       const members = db.members.slice().sort((a, b) => a.name.localeCompare(b.name));
 
       return `
@@ -55,7 +56,15 @@
             }).join('')}</tbody>
           </table></div>${list.length > 150 ? `<div class="card-foot">De 150 meest recente regels worden getoond. Verfijn de filters om meer te zien.</div>` : ''}`
           : C.empty('search', 'Niets gevonden', 'Geen invoer voor deze filters.')}
-        </div>`;
+        </div>
+
+        ${list.length && !f.product ? `<div class="card mt">
+          ${C.cardHead('Per product', `Hoeveel ${f.member ? U.esc(L.memberName(f.member)) : 'het team'} van elk product maakte${period ? ` ${period}` : ''}`, '', 'chart')}
+          <div class="card-pad" style="padding-top:4px">${C.hbars(s.products.map(b => ({
+            label: L.product(b.productId)?.name || b.name, value: b.qty, sub: U.eur(b.amount),
+            tip: `${L.product(b.productId)?.name || b.name}: ${U.num(b.qty)} ${U.plural(b.qty, 'stuk', 'stuks')} · ${U.eur(b.amount)}`
+          })))}</div>
+        </div>` : ''}`;
     },
     mount(el) {
       el.addEventListener('click', async e => {
