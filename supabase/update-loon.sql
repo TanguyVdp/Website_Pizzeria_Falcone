@@ -4,6 +4,7 @@
 -- Plak dit hele bestand in de Supabase SQL Editor (nieuwe query) en klik Run.
 -- Het kanaal loon-uitleg (1578122972659449947) wordt hieronder meteen gekoppeld en het bericht meteen geplaatst.
 
+alter table discord_channels drop constraint if exists discord_channels_channel_check;
 alter table discord_channels add constraint discord_channels_channel_check check (channel in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links', 'afwezig', 'loon'));
 
 -- ---------- loon-uitleg ----------
