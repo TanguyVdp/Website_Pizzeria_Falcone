@@ -70,6 +70,8 @@ Rollen: enkel eigenaar, mede-eigenaar, manager en kok (leverancier/shopmedewerke
 - `#openstaand` = één bericht met wie nog geld moet krijgen (per persoon het niet-uitbetaalde bedrag, hoogste eerst): `_openstaand_text()` /
   `_openstaand_sync()` via `http` (PATCH, enkel als het veranderde). Meteen na een uitbetaling (trigger op `entries.payout_id`), nieuwe invoer via pg_cron elke minuut.
   Kanaal ook instelbaar vanop de pagina Uitbetalingen.
+- `#links` (in Discord #belangrijke-links) = één bericht met banner `assets/img/links-banner.png`, korte uitleg van het portaal en een link-knop:
+  `_links_body()` / `_links_sync()` (PATCH via `http`, enkel als het veranderde; na elke `fn_save_settings`, want het bevat weekdoel + ongedaan-maak-tijd). Live: `supabase/update-links.sql`.
 - Huisregels: pagina `views/regels.js` (groep Team). Tekst = `settings.rules` (SQL `rules`, `rules_ts`, `rules_by`), leeg = `App.HOUSE_RULES.DEFAULT`.
   Opmaak: `## 1. Titel` = blok, `- ` = regel, `**vet**`. Enkel recht `instellingen` bewerkt (via `saveSettings({ rules })`).
   Discord `#regels` = één bericht met embeds (banner + één per blok) via `_regels_sync()` / `_regels_body()`; standaardtekst ook in SQL (`_rules_default`).

@@ -134,7 +134,7 @@ alter table discord_channels add column if not exists last_code    int;    -- an
 alter table discord_channels add column if not exists last_error   text;
 alter table discord_channels add column if not exists period       date;   -- weekdoel/overzicht: de week (maandag) van het bericht
 alter table discord_channels drop constraint if exists discord_channels_channel_check;
-alter table discord_channels add constraint discord_channels_channel_check check (channel in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand'));
+alter table discord_channels add constraint discord_channels_channel_check check (channel in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links'));
 
 -- afwezigheid: melden met periode + reden, wie personeel beheert keurt goed of af (afgekeurd telt niet als afwezig)
 create table if not exists absences (
@@ -912,6 +912,65 @@ exception when others then
   null;   -- Discord mag een actie op de site nooit tegenhouden
 end $$;
 
+-- ---------- belangrijke links ----------
+-- een bericht met de banner, de link naar het portaal en een korte uitleg hoe het werkt (met het weekdoel en de ongedaan-maak-tijd van nu)
+create or replace function _links_body() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_url text := 'https://tanguyvdp.github.io/Website_Pizzeria_Falcone/';
+  v_undo int := coalesce((select undo_minutes from settings where id), 15);
+  v_goal int := coalesce((select week_goal from settings where id), 400);
+  v_pay text := coalesce('<#' || (select channel_id from discord_channels where channel = 'uitbetalingen') || '>', '#uitbetalingen');
+  v_rules text := coalesce('<#' || (select channel_id from discord_channels where channel = 'regels') || '>', '#regels-info');
+  v_week text := coalesce('<#' || (select channel_id from discord_channels where channel = 'weekdoel') || '>', '#weekminimum');
+  v_text text;
+begin
+  v_text := 'Productie invoeren, je loon volgen, afwezigheid melden en de huisregels: alles staat op het portaal.' || E'\n'
+    || '👉 **[Open het portaal](' || v_url || ')**' || E'\n\n'
+    || E'**🔑 Inloggen**\n' || 'Klik op *Inloggen met Discord*. Lukt het niet? Stuur een DM naar de leiding, dan zetten we je in de lijst.' || E'\n\n'
+    || E'**➕ Productie invoeren**\n' || 'Iets gemaakt? Ga naar *Productie invoeren*, kies wat en hoeveel, en sla op. Voer het **meteen en eerlijk** in: daarop wordt je loon berekend.'
+    || case when v_undo > 0 then ' Foutje? Je kan je invoer nog **' || v_undo || ' minuten** zelf verwijderen.' else '' end || E'\n\n'
+    || E'**🚩 Wat moet er gemaakt worden?**\n' || 'Op het *Overzicht* zie je de prioriteiten. **Urgent** maak je eerst. Wat op **Niet maken** staat, kan je niet invoeren.' || E'\n\n'
+    || E'**💶 Je geld**\n' || 'Bij *Mijn productie* zie je wat je gemaakt hebt en hoeveel er nog openstaat. Elke uitbetaling verschijnt in ' || v_pay || '.' || E'\n\n'
+    || case when v_goal > 0 then E'**🎯 Weekdoel**\n' || 'Haal **' || _num(v_goal) || ' stuks** per week. Wie het haalt, komt in ' || v_week || '.' || E'\n\n' else '' end
+    || E'**📅 Afwezig?**\n' || 'Meld het op voorhand via *Afwezigheid*. De leiding keurt het goed.' || E'\n\n'
+    || E'**📜 Huisregels**\n' || 'Lees ze op het portaal of in ' || v_rules || '. Wie ze overtreedt, krijgt een warn.';
+  return jsonb_build_object('content', '', 'allowed_mentions', jsonb_build_object('parse', '[]'::jsonb),
+    'embeds', jsonb_build_array(
+      jsonb_build_object('color', 11740702, 'image', jsonb_build_object('url', v_url || 'assets/img/links-banner.png')),
+      jsonb_build_object('color', 11740702, 'title', '🔗 Het personeelsportaal', 'url', v_url, 'description', v_text,
+        'footer', jsonb_build_object('text', 'Vragen? Stuur een DM naar de leiding · Grazie mille!'))),
+    'components', jsonb_build_array(jsonb_build_object('type', 1, 'components', jsonb_build_array(
+      jsonb_build_object('type', 2, 'style', 5, 'label', 'Open het portaal', 'emoji', jsonb_build_object('name', '🍕'), 'url', v_url)))));
+end $$;
+
+create or replace function _links_sync(p_force boolean default false) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_cid text; v_mid text; v_old text; v_body jsonb; v_hash text; v_status int; v_content text;
+begin
+  select channel_id, message_id, content_hash into v_cid, v_mid, v_old from discord_channels where channel = 'links';
+  if v_cid is null or not exists (select 1 from discord_bot) then return; end if;
+  v_body := _links_body();
+  v_hash := md5(v_body::text);
+  if not p_force and v_mid is not null and v_old = v_hash then return; end if;
+  if v_mid is not null then
+    select status, content into v_status, v_content from _discord_api('PATCH', '/channels/' || v_cid || '/messages/' || v_mid, v_body);
+    if v_status in (403, 404) then v_mid := null; end if;   -- bericht weg, dan nieuw plaatsen
+  end if;
+  if v_mid is null then
+    select status, content into v_status, v_content from _discord_api('POST', '/channels/' || v_cid || '/messages', v_body);
+    if v_status between 200 and 299 then v_mid := v_content::jsonb ->> 'id'; end if;
+  end if;
+  update discord_channels set
+    message_id = v_mid,
+    content_hash = case when v_status between 200 and 299 then v_hash end,
+    last_code = v_status, last_request = null, last_ts = now(),
+    last_error = case when v_status between 200 and 299 then null else left(v_content, 300) end
+  where channel = 'links';
+exception when others then
+  null;   -- Discord mag een actie op de site nooit tegenhouden
+end $$;
+
 create or replace function _log(p_type text, p_actor uuid, p_text text, p_data jsonb default '{}') returns void
 language sql security definer set search_path = public as $$
   insert into logs (type, actor_id, text, data) values (p_type, p_actor, p_text, coalesce(p_data, '{}'));
@@ -999,6 +1058,11 @@ begin
     end if;
     if r.channel = 'regels' then
       perform _regels_sync(true);
+      v_n := v_n + 1;
+      continue;
+    end if;
+    if r.channel = 'links' then
+      perform _links_sync(true);
       v_n := v_n + 1;
       continue;
     end if;
@@ -1463,7 +1527,7 @@ begin
     end if;
     if jsonb_typeof(v_d -> 'channels') = 'object' then
       for v_k, v_v in select * from jsonb_each_text(v_d -> 'channels') loop
-        if v_k not in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand') then continue; end if;
+        if v_k not in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links') then continue; end if;
         v_v := trim(coalesce(v_v, ''));
         if v_v = '' then
           delete from discord_channels where channel = v_k;
@@ -1511,6 +1575,7 @@ begin
   if v_d is not null then perform _overzicht_sync(); end if;   -- nieuw kanaal → weekoverzicht meteen plaatsen
   if v_d is not null then perform _openstaand_sync(); end if;   -- nieuw kanaal → openstaande betalingen meteen plaatsen
   if v_d is not null or p_patch ? 'rules' then perform _regels_sync(); end if;   -- nieuwe regels of nieuw kanaal → #regels bijwerken
+  perform _links_sync();   -- nieuw kanaal, ander weekdoel of andere ongedaan-maak-tijd → uitleg bijwerken (enkel als er iets veranderde)
   if v_roles or v_d ? 'token' then perform _warn_roles_sync_all(true); end if;   -- rollen (opnieuw) geven aan wie warns heeft
 end $$;
 
@@ -1808,6 +1873,8 @@ revoke execute on function _openstaand_sync(boolean) from public, anon, authenti
 revoke execute on function _openstaand_trigger() from public, anon, authenticated;
 revoke execute on function _regels_body() from public, anon, authenticated;
 revoke execute on function _regels_sync(boolean) from public, anon, authenticated;
+revoke execute on function _links_body() from public, anon, authenticated;
+revoke execute on function _links_sync(boolean) from public, anon, authenticated;
 revoke execute on function _warn_roles_sync(uuid, boolean) from public, anon, authenticated;
 revoke execute on function _warn_roles_sync_all(boolean) from public, anon, authenticated;
 grant execute on function _is_member(), _can(text), _my_member() to authenticated;   -- nodig voor de leesregels

@@ -110,3 +110,5 @@ De bot staat in de ledenlijst als *offline*. Dat is normaal: hij post enkel beri
   Dit kan je niet ongedaan maken: download eerst een back-up als je twijfelt.
 - **Onderhoud** (portaal tijdelijk dichtzetten): draai één keer `supabase/update-onderhoud.sql`. Daarna zet je het aan en uit bij
   **Instellingen → Onderhoud**. Zolang het aanstaat, ziet iedereen behalve de (mede-)eigenaar een onderhoudsscherm en kan niemand iets invoeren.
+- **#belangrijke-links** (banner + link + korte uitleg, geplaatst door de bot): draai één keer `supabase/update-links.sql`, vul daarna bij
+  **Instellingen → Discord** het kanaal-ID in bij `#links` en klik **Opslaan**. De bot plaatst het bericht meteen en houdt het zelf bij.

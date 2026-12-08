@@ -92,7 +92,8 @@ App.DISCORD_CHANNELS = [
   { id: 'weekdoel',       group: 'Team', hint: 'Eén bericht per week met wie het weekdoel haalde, wordt bijgewerkt telkens iemand het haalt' },
   { id: 'overzicht',      group: 'Team', hint: 'Eén bericht per week met hoeveel er al gemaakt is (totaal, per product, top 3, per dag), elke minuut bijgewerkt' },
   { id: 'openstaand',     group: 'Team', hint: 'Eén bericht met wie nog geld moet krijgen (per persoon het openstaande bedrag), bijgewerkt bij elke invoer en uitbetaling' },
-  { id: 'regels',         group: 'Team', hint: 'Eén bericht met de huisregels (met de banner), wordt bijgewerkt als je de regels aanpast' }
+  { id: 'regels',         group: 'Team', hint: 'Eén bericht met de huisregels (met de banner), wordt bijgewerkt als je de regels aanpast' },
+  { id: 'links',          group: 'Team', hint: 'Eén bericht met de banner, de link naar het portaal en een korte uitleg hoe het werkt (bv. #belangrijke-links)' }
 ];
 
 // Huisregels: standaardtekst zolang de eigenaar niets anders opslaat (pagina Huisregels, instelling `rules`).
