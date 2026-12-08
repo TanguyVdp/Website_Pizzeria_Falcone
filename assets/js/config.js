@@ -107,6 +107,7 @@ App.DISCORD_CHANNELS = [
   { id: 'promo',          group: 'Team', hint: 'Eén bericht met hoe je de zaak promoot: in de stad met /ad2 (met het verhaal) en op Discord (bv. #ad-berichten)' },
   { id: 'outfit',         group: 'Team', hint: 'Eén bericht met de foto van de werkkleding, de outfitcode per functie en de afspraken (bv. #werkkleding)' },
   { id: 'leveringen',     group: 'Team', hint: 'Eén bericht met de banner en hoe een levering werkt: starten aan de trap, de bestelbus, de marker en invullen op het portaal (bv. #leveringen)' },
+  { id: 'gastvrijheid',   group: 'Team', hint: 'Eén bericht met de banner en hoe je een klant helpt: vriendelijk zijn, luisteren, de menukaart voorstellen en de factuur met F6 (bv. #klantvriendelijkheid)' },
   { id: 'links',          group: 'Team', hint: 'Eén bericht met de banner, de link naar het portaal en een korte uitleg hoe het werkt (bv. #belangrijke-links)' }
 ];
 

@@ -82,6 +82,9 @@ Rollen: enkel eigenaar, mede-eigenaar, manager en kok (leverancier/shopmedewerke
   advertentiekanaal van de stad. Vaste tekst in `_promo_body()` (nieuw verhaal = functie aanpassen), `_promo_sync()` PATCHt als het veranderde. Live: `supabase/update-promo.sql`.
 - `#outfit` (Discord #werkkleding) = één bericht met `assets/img/werkkleding.png` (uit `Foto's/Werkkleding.png`), outfitcode per functie
   (Pizza_Werkn kok, Pizza_Mana manager, Pizza_Eig (mede-)eigenaar) en afspraken: `_outfit_body()` / `_outfit_sync()`. Codes staan ook in de huisregels (blok 2). Live: `supabase/update-outfit.sql`.
+- `#gastvrijheid` (Discord #klantvriendelijkheid) = één bericht met banner `assets/img/gastvrijheid-banner.png` (uit `Foto's/Gastvrijheid.png`) en hoe je een
+  klant helpt: vriendelijk, luisteren, menukaart voorstellen (lijst live uit de actieve producten) en de factuur met F6 (`10x eten` / `3x drinken`, anders sancties).
+  `_gastvrijheid_body()` / `_gastvrijheid_sync()`, trigger op products (price/active/name/cat/sort_order/adult). Live: `supabase/update-gastvrijheid.sql`.
 - Leveringen (pagina `views/leveringen.js`, voor iedereen): producten verkopen aan NPCs in de stad, `settings.deliveryPay` (SQL `delivery_pay`, standaard
   `App.LEVERING.PAY` = 100) per stuk. Een levering = gewone `entries`-rij met `kind: 'levering'` (productie = `'productie'`), zodat uitbetalen/openstaand
   vanzelf werkt. `logDelivery(productId, qty, note)` / `fn_log_delivery` trekt de productvoorraad af, `deleteEntry` zet ze terug. Weekdoel, ranglijst,

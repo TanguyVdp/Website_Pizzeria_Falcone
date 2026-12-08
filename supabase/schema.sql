@@ -136,7 +136,7 @@ alter table discord_channels add column if not exists last_code    int;    -- an
 alter table discord_channels add column if not exists last_error   text;
 alter table discord_channels add column if not exists period       date;   -- weekdoel/overzicht: de week (maandag) van het bericht
 alter table discord_channels drop constraint if exists discord_channels_channel_check;
-alter table discord_channels add constraint discord_channels_channel_check check (channel in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links', 'afwezig', 'loon', 'promo', 'outfit', 'leveringen', 'leveringen-logs'));
+alter table discord_channels add constraint discord_channels_channel_check check (channel in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links', 'afwezig', 'loon', 'promo', 'outfit', 'leveringen', 'leveringen-logs', 'gastvrijheid'));
 
 -- afwezigheid: melden met periode + reden, wie personeel beheert keurt goed of af (afgekeurd telt niet als afwezig)
 create table if not exists absences (
@@ -1239,6 +1239,77 @@ exception when others then
   null;   -- Discord mag een actie op de site nooit tegenhouden
 end $$;
 
+-- ---------- gastvrijheid ----------
+-- een bericht met hoe je een klant helpt in de zaak: vriendelijk zijn, luisteren, iets van de menukaart voorstellen en de factuur (F6)
+create or replace function _gastvrijheid_body() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_url text := 'https://tanguyvdp.github.io/Website_Pizzeria_Falcone/';
+  v_rules text := coalesce('<#' || (select channel_id from discord_channels where channel = 'regels') || '>', '#regels-info');
+  v_min numeric; v_max numeric; v_menu text := ''; v_text text; r record;
+begin
+  select min(price), max(price) into v_min, v_max from products where active;
+  for r in select cat, string_agg(name || case when adult then ' (18+)' else '' end
+                                       || case when v_min <> v_max then ' · ' || _eur(price) else '' end, ', ' order by sort_order, name) as names
+           from products where active group by cat
+           order by coalesce(array_position(array['pizze', 'piatti', 'stuzzichini', 'bevande'], cat), 99) loop
+    v_menu := v_menu || E'\n' || _cat_emoji(r.cat) || ' **' || _cat_label(r.cat) || '** · ' || r.names;
+  end loop;
+  v_text := 'Een klant die met een goed gevoel buitengaat, komt terug. Zo help je iemand in de zaak:' || E'\n\n'
+    || E'**1️⃣ Wees vriendelijk**\n' || 'Begroet elke klant meteen: *Buonasera, welkom bij Pizzeria Falcone!* Blijf beleefd en rustig, ook als een klant lastig doet.' || E'\n\n'
+    || E'**2️⃣ Luister naar de klant**\n' || 'Vraag wat de klant graag zou willen en luister goed. Twijfelt hij? Help hem kiezen.' || E'\n\n'
+    || E'**3️⃣ Stel voor wat we hebben**\n' || 'Raad iets aan van onze menukaart'
+    || case when v_min is not null and v_min = v_max then ' (alles kost **' || _eur(v_min) || '**)' else '' end || ':'
+    || case when v_menu = '' then E'\n-# de menukaart staat op het portaal' else v_menu end || E'\n\n'
+    || E'**4️⃣ Neem de producten en maak de factuur**\n' || 'Neem de producten voor de klant. Maak daarna de factuur: druk op **F6**, vul het **ID van de klant** in '
+    || 'en schrijf op hoeveel hij koopt, bijvoorbeeld:' || E'\n'
+    || E'```\n10x eten\n3x drinken\n```\n'
+    || '-# Pizza, pasta, snacks en dessert = **eten** · alles uit Bevande = **drinken**' || E'\n\n'
+    || E'**⚠️ Altijd zo opschrijven**\n' || 'Een factuur schrijf je **altijd** zoals hierboven: het aantal, een **x** en dan **eten** of **drinken**, één regel per soort. '
+    || 'Doe je dit niet, dan volgen er **sancties** (zie ' || v_rules || ').';
+  return jsonb_build_object('content', '', 'allowed_mentions', jsonb_build_object('parse', '[]'::jsonb),
+    'embeds', jsonb_build_array(
+      jsonb_build_object('color', 11740702, 'image', jsonb_build_object('url', v_url || 'assets/img/gastvrijheid-banner.png')),
+      jsonb_build_object('color', 11740702, 'title', '🤝 Klantvriendelijkheid', 'description', v_text,
+        'footer', jsonb_build_object('text', 'Vragen? Stuur een DM naar de leiding · Grazie mille!'))),
+    'components', jsonb_build_array(jsonb_build_object('type', 1, 'components', jsonb_build_array(
+      jsonb_build_object('type', 2, 'style', 5, 'label', 'Bekijk de menukaart', 'emoji', jsonb_build_object('name', '📜'), 'url', v_url || '#/menukaart')))));
+end $$;
+
+create or replace function _gastvrijheid_sync(p_force boolean default false) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_cid text; v_mid text; v_old text; v_body jsonb; v_hash text; v_status int; v_content text;
+begin
+  select channel_id, message_id, content_hash into v_cid, v_mid, v_old from discord_channels where channel = 'gastvrijheid';
+  if v_cid is null or not exists (select 1 from discord_bot) then return; end if;
+  v_body := _gastvrijheid_body();
+  v_hash := md5(v_body::text);
+  if not p_force and v_mid is not null and v_old = v_hash then return; end if;
+  if v_mid is not null then
+    select status, content into v_status, v_content from _discord_api('PATCH', '/channels/' || v_cid || '/messages/' || v_mid, v_body);
+    if v_status in (403, 404) then v_mid := null; end if;   -- bericht weg, dan nieuw plaatsen
+  end if;
+  if v_mid is null then
+    select status, content into v_status, v_content from _discord_api('POST', '/channels/' || v_cid || '/messages', v_body);
+    if v_status between 200 and 299 then v_mid := v_content::jsonb ->> 'id'; end if;
+  end if;
+  update discord_channels set
+    message_id = v_mid,
+    content_hash = case when v_status between 200 and 299 then v_hash end,
+    last_code = v_status, last_request = null, last_ts = now(),
+    last_error = case when v_status between 200 and 299 then null else left(v_content, 300) end
+  where channel = 'gastvrijheid';
+exception when others then
+  null;   -- Discord mag een actie op de site nooit tegenhouden
+end $$;
+
+create or replace function _gastvrijheid_trigger() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _gastvrijheid_sync();   -- menukaart veranderd → lijst in het bericht bijwerken
+  return null;
+end $$;
+
 -- ---------- wie is er afwezig ----------
 -- een bericht met wie nu afwezig is en wie de komende 14 dagen (afgekeurde meldingen tellen niet, te keuren wel, met een zandloper)
 create or replace function _afwezig_text() returns text
@@ -1424,6 +1495,11 @@ begin
     end if;
     if r.channel = 'leveringen' then
       perform _leveringen_sync(true);
+      v_n := v_n + 1;
+      continue;
+    end if;
+    if r.channel = 'gastvrijheid' then
+      perform _gastvrijheid_sync(true);
       v_n := v_n + 1;
       continue;
     end if;
@@ -1919,7 +1995,7 @@ begin
     end if;
     if jsonb_typeof(v_d -> 'channels') = 'object' then
       for v_k, v_v in select * from jsonb_each_text(v_d -> 'channels') loop
-        if v_k not in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links', 'afwezig', 'loon', 'promo', 'outfit', 'leveringen', 'leveringen-logs') then continue; end if;
+        if v_k not in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links', 'afwezig', 'loon', 'promo', 'outfit', 'leveringen', 'leveringen-logs', 'gastvrijheid') then continue; end if;
         v_v := trim(coalesce(v_v, ''));
         if v_v = '' then
           delete from discord_channels where channel = v_k;
@@ -1973,6 +2049,7 @@ begin
   if v_d is not null then perform _promo_sync(); end if;   -- nieuw kanaal → promotie-uitleg meteen plaatsen
   if v_d is not null then perform _outfit_sync(); end if;  -- nieuw kanaal → werkkleding meteen plaatsen
   perform _leveringen_sync();   -- nieuw kanaal of andere uitbetaling per levering → uitleg bijwerken (enkel als er iets veranderde)
+  if v_d is not null then perform _gastvrijheid_sync(); end if;   -- nieuw kanaal → klantvriendelijkheid meteen plaatsen
   if v_roles or v_d ? 'token' then perform _warn_roles_sync_all(true); end if;   -- rollen (opnieuw) geven aan wie warns heeft
 end $$;
 
@@ -2198,6 +2275,8 @@ drop trigger if exists members_afwezig on members;
 create trigger members_afwezig after update on members for each statement execute function _afwezig_trigger();
 drop trigger if exists products_loon on products;
 create trigger products_loon after insert or delete or update of pay, active, name, cat, sort_order on products for each statement execute function _loon_trigger();
+drop trigger if exists products_gastvrijheid on products;
+create trigger products_gastvrijheid after insert or delete or update of price, active, name, cat, sort_order, adult on products for each statement execute function _gastvrijheid_trigger();
 
 -- weekdoel bijwerken bij nieuwe of verwijderde invoer (verandert het bericht niet, dan gebeurt er niets)
 drop trigger if exists entries_weekdoel on entries;
@@ -2296,6 +2375,9 @@ revoke execute on function _outfit_body() from public, anon, authenticated;
 revoke execute on function _outfit_sync(boolean) from public, anon, authenticated;
 revoke execute on function _leveringen_body() from public, anon, authenticated;
 revoke execute on function _leveringen_sync(boolean) from public, anon, authenticated;
+revoke execute on function _gastvrijheid_body() from public, anon, authenticated;
+revoke execute on function _gastvrijheid_sync(boolean) from public, anon, authenticated;
+revoke execute on function _gastvrijheid_trigger() from public, anon, authenticated;
 revoke execute on function _warn_roles_sync(uuid, boolean) from public, anon, authenticated;
 revoke execute on function _warn_roles_sync_all(boolean) from public, anon, authenticated;
 grant execute on function _is_member(), _can(text), _my_member() to authenticated;   -- nodig voor de leesregels

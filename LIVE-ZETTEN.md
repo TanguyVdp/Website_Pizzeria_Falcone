@@ -122,3 +122,5 @@ De bot staat in de ledenlijst als *offline*. Dat is normaal: hij post enkel beri
 - **Leveringen** (pagina Leveringen met de video-uitleg + levering invullen, €100 per verkocht product; uitleg in het leveringen-kanaal en elke levering
   in het leveringen-logkanaal): draai één keer `supabase/update-leveringen.sql` (na de updates hierboven). Beide kanalen worden meteen gekoppeld.
   Het bedrag per stuk pas je aan bij **Instellingen**. Geef de bot toegang tot beide kanalen.
+- **Klantvriendelijkheid** (banner Gastvrijheid, hoe je een klant helpt en hoe je de factuur met F6 opschrijft): draai één keer
+  `supabase/update-gastvrijheid.sql` (na `update-leveringen.sql`). Het kanaal wordt meteen gekoppeld. De lijst met producten past de bot zelf aan als de menukaart verandert.
