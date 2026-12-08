@@ -200,7 +200,10 @@
           ${C.cardHead('Alle meldingen', '', C.seg('absTab', [{ id: 'gepland', label: `Gepland (${info.upcoming.length})` }, { id: 'voorbij', label: `Afgelopen (${info.past.length})` }], ui.tab), 'list')}
           <div class="abs-list">${lijst.map(a => row(a, me, today, { review: boss && ui.tab === 'gepland' && a.status !== 'aangevraagd' })).join('') || C.empty('calendar', ui.tab === 'gepland' ? 'Niemand heeft iets gepland' : 'Nog niets afgelopen')}</div>
         </div>
-        ${chId ? dcCard : ''}`;
+        ${chId ? dcCard : ''}
+        ${C.dcChannel('afwezig', { cls: 'mt',
+          ok: 'Eén bericht met wie nu afwezig is en wie binnenkort. De bot werkt het zelf bij bij elke melding en elke nieuwe dag.',
+          missing: 'Daar komt één bericht met wie nu afwezig is (of "momenteel niemand afwezig") en wie binnenkort, dat de bot zelf bijhoudt.' })}`;
     },
     mount(el, { me }) {
       C.mountDcChannel(el);

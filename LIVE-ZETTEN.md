@@ -112,3 +112,6 @@ De bot staat in de ledenlijst als *offline*. Dat is normaal: hij post enkel beri
   **Instellingen → Onderhoud**. Zolang het aanstaat, ziet iedereen behalve de (mede-)eigenaar een onderhoudsscherm en kan niemand iets invoeren.
 - **#belangrijke-links** (banner + link + korte uitleg, geplaatst door de bot): draai één keer `supabase/update-links.sql`, vul daarna bij
   **Instellingen → Discord** het kanaal-ID in bij `#links` en klik **Opslaan**. De bot plaatst het bericht meteen en houdt het zelf bij.
+- **Wie is er afwezig?** (één bericht met wie nu afwezig is en wie binnenkort, of "Momenteel is niemand afwezig"): draai één keer
+  `supabase/update-afwezig.sql`, vul daarna het kanaal-ID in onderaan de pagina **Afwezigheid** (of bij **Instellingen → Discord** → `#afwezig`)
+  en klik **Opslaan**. De bot werkt het bericht zelf bij bij elke melding en elk kwartier (nieuwe dag).

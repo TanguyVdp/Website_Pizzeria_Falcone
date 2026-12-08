@@ -134,7 +134,7 @@ alter table discord_channels add column if not exists last_code    int;    -- an
 alter table discord_channels add column if not exists last_error   text;
 alter table discord_channels add column if not exists period       date;   -- weekdoel/overzicht: de week (maandag) van het bericht
 alter table discord_channels drop constraint if exists discord_channels_channel_check;
-alter table discord_channels add constraint discord_channels_channel_check check (channel in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links'));
+alter table discord_channels add constraint discord_channels_channel_check check (channel in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links', 'afwezig'));
 
 -- afwezigheid: melden met periode + reden, wie personeel beheert keurt goed of af (afgekeurd telt niet als afwezig)
 create table if not exists absences (
@@ -971,6 +971,74 @@ exception when others then
   null;   -- Discord mag een actie op de site nooit tegenhouden
 end $$;
 
+-- ---------- wie is er afwezig ----------
+-- een bericht met wie nu afwezig is en wie de komende 14 dagen (afgekeurde meldingen tellen niet, te keuren wel, met een zandloper)
+create or replace function _afwezig_text() returns text
+language plpgsql stable security definer set search_path = public as $$
+declare v_today date := _today(); v_now text := ''; v_soon text := ''; v_n int := 0; v_s int := 0; v_wait int := 0; v_line text; r record;
+begin
+  for r in
+    select m.name, m.discord_id, a.date_from, a.date_to, a.reason, a.note, a.status
+    from absences a join members m on m.id = a.member_id
+    where m.active and a.status <> 'afgekeurd' and a.date_to >= v_today and a.date_from <= v_today + 14
+    order by a.date_from, a.date_to, lower(m.name)
+  loop
+    if r.status = 'aangevraagd' then v_wait := v_wait + 1; end if;
+    v_line := '**' || r.name || '**' || coalesce(' · <@' || r.discord_id || '>', '') || ' · '
+      || case when r.date_from <= v_today then case when r.date_to = v_today then 'vandaag' else 't.e.m. ' || _day_label(r.date_to) end
+              when r.date_from = r.date_to then _day_label(r.date_from)
+              else _day_label(r.date_from) || ' → ' || _day_label(r.date_to) end
+      || ' · ' || _reason_label(r.reason) || case when r.status = 'aangevraagd' then ' · ⏳ te keuren' else '' end
+      || case when coalesce(r.note, '') <> '' then E'\n-# ' || left(replace(r.note, E'\n', ' '), 140) else '' end;
+    if r.date_from <= v_today then v_n := v_n + 1; v_now := v_now || E'\n🔴 ' || v_line;
+    else v_s := v_s + 1; v_soon := v_soon || E'\n🟡 ' || v_line; end if;
+  end loop;
+  return E'## 📅 Wie is er afwezig?\n'
+    || E'\n**Nu afwezig**' || case when v_n > 0 then ' (' || v_n || ')' || v_now else E'\n✅ Momenteel is niemand afwezig.' end
+    || E'\n\n**Binnenkort** (komende 14 dagen)' || case when v_s > 0 then v_soon else E'\nNiets gepland.' end
+    || case when v_wait > 0 then E'\n\n⏳ ' || v_wait || ' ' || case when v_wait = 1 then 'melding wacht' else 'meldingen wachten' end
+                                 || ' nog op goedkeuring van de leiding.' else '' end
+    || E'\n\n-# Kan je niet komen? Meld het op voorhand op het portaal bij Afwezigheid. Dit bericht wordt automatisch bijgewerkt.';
+end $$;
+
+create or replace function _afwezig_sync(p_force boolean default false) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_cid text; v_mid text; v_old text; v_text text; v_hash text; v_body jsonb; v_status int; v_content text;
+begin
+  select channel_id, message_id, content_hash into v_cid, v_mid, v_old from discord_channels where channel = 'afwezig';
+  if v_cid is null or not exists (select 1 from discord_bot) then return; end if;
+  v_text := _afwezig_text();
+  if char_length(v_text) > 4000 then v_text := left(v_text, 3995) || ' …'; end if;
+  v_body := jsonb_build_object('content', '', 'allowed_mentions', jsonb_build_object('parse', '[]'::jsonb), 'embeds', jsonb_build_array(
+    jsonb_build_object('color', 11740702, 'image', jsonb_build_object('url', 'https://tanguyvdp.github.io/Website_Pizzeria_Falcone/assets/img/afwezig-banner.png')),
+    jsonb_build_object('color', 11740702, 'description', v_text)));
+  v_hash := md5(v_body::text);
+  if not p_force and v_mid is not null and v_old = v_hash then return; end if;
+  if v_mid is not null then
+    select status, content into v_status, v_content from _discord_api('PATCH', '/channels/' || v_cid || '/messages/' || v_mid, v_body);
+    if v_status in (403, 404) then v_mid := null; end if;   -- bericht weg, dan nieuw plaatsen
+  end if;
+  if v_mid is null then
+    select status, content into v_status, v_content from _discord_api('POST', '/channels/' || v_cid || '/messages', v_body);
+    if v_status between 200 and 299 then v_mid := v_content::jsonb ->> 'id'; end if;
+  end if;
+  update discord_channels set
+    message_id = v_mid,
+    content_hash = case when v_status between 200 and 299 then v_hash end,
+    last_code = v_status, last_request = null, last_ts = now(),
+    last_error = case when v_status between 200 and 299 then null else left(v_content, 300) end
+  where channel = 'afwezig';
+exception when others then
+  null;   -- Discord mag een actie op de site nooit tegenhouden
+end $$;
+
+create or replace function _afwezig_trigger() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _afwezig_sync();
+  return null;
+end $$;
+
 create or replace function _log(p_type text, p_actor uuid, p_text text, p_data jsonb default '{}') returns void
 language sql security definer set search_path = public as $$
   insert into logs (type, actor_id, text, data) values (p_type, p_actor, p_text, coalesce(p_data, '{}'));
@@ -1063,6 +1131,11 @@ begin
     end if;
     if r.channel = 'links' then
       perform _links_sync(true);
+      v_n := v_n + 1;
+      continue;
+    end if;
+    if r.channel = 'afwezig' then
+      perform _afwezig_sync(true);
       v_n := v_n + 1;
       continue;
     end if;
@@ -1527,7 +1600,7 @@ begin
     end if;
     if jsonb_typeof(v_d -> 'channels') = 'object' then
       for v_k, v_v in select * from jsonb_each_text(v_d -> 'channels') loop
-        if v_k not in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links') then continue; end if;
+        if v_k not in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links', 'afwezig') then continue; end if;
         v_v := trim(coalesce(v_v, ''));
         if v_v = '' then
           delete from discord_channels where channel = v_k;
@@ -1575,6 +1648,7 @@ begin
   if v_d is not null then perform _overzicht_sync(); end if;   -- nieuw kanaal → weekoverzicht meteen plaatsen
   if v_d is not null then perform _openstaand_sync(); end if;   -- nieuw kanaal → openstaande betalingen meteen plaatsen
   if v_d is not null or p_patch ? 'rules' then perform _regels_sync(); end if;   -- nieuwe regels of nieuw kanaal → #regels bijwerken
+  if v_d is not null then perform _afwezig_sync(); end if;   -- nieuw kanaal → wie is er afwezig meteen plaatsen
   perform _links_sync();   -- nieuw kanaal, ander weekdoel of andere ongedaan-maak-tijd → uitleg bijwerken (enkel als er iets veranderde)
   if v_roles or v_d ? 'token' then perform _warn_roles_sync_all(true); end if;   -- rollen (opnieuw) geven aan wie warns heeft
 end $$;
@@ -1790,6 +1864,11 @@ drop trigger if exists members_ledenlijst on members;
 create trigger members_ledenlijst after insert or update or delete on members for each statement execute function _ledenlijst_trigger();
 drop trigger if exists absences_ledenlijst on absences;
 create trigger absences_ledenlijst after insert or update or delete on absences for each statement execute function _ledenlijst_trigger();
+-- wie is er afwezig: meteen bij elke melding, goedkeuring of verwijdering, en als iemand (in)actief wordt
+drop trigger if exists absences_afwezig on absences;
+create trigger absences_afwezig after insert or update or delete on absences for each statement execute function _afwezig_trigger();
+drop trigger if exists members_afwezig on members;
+create trigger members_afwezig after update on members for each statement execute function _afwezig_trigger();
 
 -- weekdoel bijwerken bij nieuwe of verwijderde invoer (verandert het bericht niet, dan gebeurt er niets)
 drop trigger if exists entries_weekdoel on entries;
@@ -1806,6 +1885,7 @@ do $$ begin
   perform cron.schedule('falcone-weekdoel', '*/15 * * * *', 'select public._weekdoel_sync()');   -- maandag: nieuwe week, nieuw bericht
   perform cron.schedule('falcone-overzicht', '* * * * *', 'select public._overzicht_sync()');     -- elke minuut (enkel als er iets veranderde)
   perform cron.schedule('falcone-openstaand', '* * * * *', 'select public._openstaand_sync()');   -- elke minuut (enkel als er iets veranderde)
+  perform cron.schedule('falcone-afwezig', '*/15 * * * *', 'select public._afwezig_sync()');   -- nieuwe dag: wie nu afwezig is verandert
 exception when others then raise notice 'pg_cron: ledenlijst niet ingepland (%)', sqlerrm;
 end $$;
 
@@ -1875,6 +1955,9 @@ revoke execute on function _regels_body() from public, anon, authenticated;
 revoke execute on function _regels_sync(boolean) from public, anon, authenticated;
 revoke execute on function _links_body() from public, anon, authenticated;
 revoke execute on function _links_sync(boolean) from public, anon, authenticated;
+revoke execute on function _afwezig_text() from public, anon, authenticated;
+revoke execute on function _afwezig_sync(boolean) from public, anon, authenticated;
+revoke execute on function _afwezig_trigger() from public, anon, authenticated;
 revoke execute on function _warn_roles_sync(uuid, boolean) from public, anon, authenticated;
 revoke execute on function _warn_roles_sync_all(boolean) from public, anon, authenticated;
 grant execute on function _is_member(), _can(text), _my_member() to authenticated;   -- nodig voor de leesregels

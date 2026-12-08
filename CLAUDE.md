@@ -72,6 +72,9 @@ Rollen: enkel eigenaar, mede-eigenaar, manager en kok (leverancier/shopmedewerke
   Kanaal ook instelbaar vanop de pagina Uitbetalingen.
 - `#links` (in Discord #belangrijke-links) = één bericht met banner `assets/img/links-banner.png`, korte uitleg van het portaal en een link-knop:
   `_links_body()` / `_links_sync()` (PATCH via `http`, enkel als het veranderde; na elke `fn_save_settings`, want het bevat weekdoel + ongedaan-maak-tijd). Live: `supabase/update-links.sql`.
+- `#afwezig` = één bericht met wie nu afwezig is (🔴) en wie de komende 14 dagen (🟡), anders "Momenteel is niemand afwezig": `_afwezig_text()` /
+  `_afwezig_sync()` (banner `assets/img/afwezig-banner.png`, PATCH via `http` als het veranderde). Triggers op absences/members + pg_cron elk kwartier.
+  Kanaal ook instelbaar onderaan de pagina Afwezigheid. Live: `supabase/update-afwezig.sql`.
 - Huisregels: pagina `views/regels.js` (groep Team). Tekst = `settings.rules` (SQL `rules`, `rules_ts`, `rules_by`), leeg = `App.HOUSE_RULES.DEFAULT`.
   Opmaak: `## 1. Titel` = blok, `- ` = regel, `**vet**`. Enkel recht `instellingen` bewerkt (via `saveSettings({ rules })`).
   Discord `#regels` = één bericht met embeds (banner + één per blok) via `_regels_sync()` / `_regels_body()`; standaardtekst ook in SQL (`_rules_default`).
