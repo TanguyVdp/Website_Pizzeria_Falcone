@@ -2228,8 +2228,9 @@ select * from (values
   ('Quattro Formaggi',    'pizze',       'mozzarella, gorgonzola, parmigiano, fontina',   100, 50, 'normaal', 0, false, 3),
   ('Lasagne Bolognese',   'piatti',      'het recept van Nonna Falcone',                  100, 50, 'normaal', 0, false, 4),
   ('Nacho''s',            'stuzzichini', 'met gesmolten kaas en salsa',                   100, 50, 'normaal', 0, false, 5),
-  ('Cappuccino',          'bevande',     'Italiaanse espresso met melkschuim',            100, 50, 'normaal', 0, false, 6),
-  ('Aardbeien Milkshake', 'bevande',     'verse aardbeien, vanille-ijs',                  100, 50, 'normaal', 0, false, 7),
-  ('Energy Vodka',        'bevande',     'alleen voor volwassenen',                       100, 50, 'normaal', 0, true,  8)
+  ('Tiramisu',            'stuzzichini', 'mascarpone, espresso, cacao',                   100, 50, 'normaal', 0, false, 6),
+  ('Cappuccino',          'bevande',     'Italiaanse espresso met melkschuim',            100, 50, 'normaal', 0, false, 7),
+  ('Aardbeien Milkshake', 'bevande',     'verse aardbeien, vanille-ijs',                  100, 50, 'normaal', 0, false, 8),
+  ('Energy Vodka',        'bevande',     'alleen voor volwassenen',                       100, 50, 'normaal', 0, true,  9)
 ) as v(name, cat, description, price, pay, priority, target, adult, sort_order)
 where not exists (select 1 from products);

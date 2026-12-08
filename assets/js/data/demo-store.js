@@ -9,7 +9,7 @@
   const U = App.U;
   const KEY = App.CONFIG.STORAGE_KEY;
   const SKEY = KEY + '-sessie';
-  const VERSION = 17;
+  const VERSION = 18;
   const DAY = 864e5;
   const listeners = new Set();
   let db = null;
@@ -53,6 +53,7 @@
       ['quattro', 'Quattro Formaggi', 'pizze', 'mozzarella, gorgonzola, parmigiano, fontina', 50, 'normaal', 27],
       ['lasagne', 'Lasagne Bolognese', 'piatti', 'het recept van Nonna Falcone', 50, 'hoog', 9],
       ['nachos', "Nacho's", 'stuzzichini', 'met gesmolten kaas en salsa', 50, 'laag', 64],
+      ['tiramisu', 'Tiramisu', 'stuzzichini', 'mascarpone, espresso, cacao', 50, 'normaal', 22],
       ['cappuccino', 'Cappuccino', 'bevande', 'Italiaanse espresso met melkschuim', 50, 'urgent', 6],
       ['milkshake', 'Aardbeien Milkshake', 'bevande', 'verse aardbeien, vanille-ijs', 50, 'laag', 45],
       ['vodka', 'Energy Vodka', 'bevande', 'alleen voor volwassenen', 50, 'stop', 52]
@@ -71,6 +72,7 @@
       ['lasagnevel', 'Lasagnevellen', 'dozen', 45, 20],
       ['gehakt', 'Gehakt', 'kg', 75, 30],
       ['chips', 'Tortillachips', 'zakken', 160, 60],
+      ['mascarpone', 'Mascarpone', 'kg', 55, 25],
       ['koffie', 'Koffiebonen', 'kg', 6, 8],
       ['melk', 'Melk', 'liter', 260, 100],
       ['aardbei', 'Aardbeien', 'kg', 80, 30],
@@ -86,6 +88,7 @@
       quattro: [['deeg', 1], ['mozza', .1], ['kaasmix', .15]],
       lasagne: [['lasagnevel', .1], ['gehakt', .15], ['saus', .15], ['mozza', .05]],
       nachos: [['chips', .25], ['kaasmix', .05]],
+      tiramisu: [['mascarpone', .1], ['koffie', .01]],
       cappuccino: [['koffie', .02], ['melk', .15]],
       milkshake: [['aardbei', .1], ['ijs', .15], ['melk', .2]],
       vodka: [['vodka', .1], ['energy', 1]]

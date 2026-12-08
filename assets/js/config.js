@@ -38,7 +38,7 @@ App.RULES = {
 App.CATEGORIES = [
   { id: 'pizze',       label: 'Pizze',        sub: "Pizza's",            icon: 'pizza' },
   { id: 'piatti',      label: 'Piatti caldi', sub: 'Warme gerechten',    icon: 'flame' },
-  { id: 'stuzzichini', label: 'Stuzzichini',  sub: 'Snacks',             icon: 'cookie' },
+  { id: 'stuzzichini', label: 'Stuzzichini',  sub: 'Snacks & dessert',   icon: 'cookie' },
   { id: 'bevande',     label: 'Bevande',      sub: 'Dranken',            icon: 'cup' }
 ];
 
