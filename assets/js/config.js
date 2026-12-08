@@ -95,6 +95,7 @@ App.DISCORD_CHANNELS = [
   { id: 'regels',         group: 'Team', hint: 'Eén bericht met de huisregels (met de banner), wordt bijgewerkt als je de regels aanpast' },
   { id: 'afwezig',        group: 'Team', hint: 'Eén bericht met wie nu afwezig is en wie binnenkort (komende 14 dagen), de bot werkt het zelf bij. "Momenteel niemand afwezig" als er niemand is' },
   { id: 'loon',           group: 'Team', hint: 'Eén bericht met de banner en hoe het loon werkt: bedrag per gemaakt product, invoeren, uitbetaling en het weekminimum (bv. #loon-uitleg)' },
+  { id: 'promo',          group: 'Team', hint: 'Eén bericht met hoe je de zaak promoot: in de stad met /ad2 (met het verhaal) en op Discord (bv. #ad-berichten)' },
   { id: 'links',          group: 'Team', hint: 'Eén bericht met de banner, de link naar het portaal en een korte uitleg hoe het werkt (bv. #belangrijke-links)' }
 ];
 

@@ -78,6 +78,8 @@ Rollen: enkel eigenaar, mede-eigenaar, manager en kok (leverancier/shopmedewerke
 - `#loon` (Discord #loon-uitleg) = één bericht met banner `assets/img/loon-banner.png` en hoe het loon werkt (bedrag per stuk uit de actieve producten,
   invoeren/opvolgen/uitbetalen, weekminimum = `week_goal`): `_loon_body()` / `_loon_sync()` (PATCH via `http`, enkel als het veranderde). Trigger op products
   (pay/active/name/cat/sort_order) + na elke `fn_save_settings`. Live: `supabase/update-loon.sql` (koppelt ook meteen het kanaal-ID).
+- `#promo` (Discord #ad-berichten) = één bericht met hoe je de zaak promoot: `/ad2` + het verhaal van nu (codeblok) en de berichten voor het
+  advertentiekanaal van de stad. Vaste tekst in `_promo_body()` (nieuw verhaal = functie aanpassen), `_promo_sync()` PATCHt als het veranderde. Live: `supabase/update-promo.sql`.
 - Huisregels: pagina `views/regels.js` (groep Team). Tekst = `settings.rules` (SQL `rules`, `rules_ts`, `rules_by`), leeg = `App.HOUSE_RULES.DEFAULT`.
   Opmaak: `## 1. Titel` = blok, `- ` = regel, `**vet**`. Enkel recht `instellingen` bewerkt (via `saveSettings({ rules })`).
   Discord `#regels` = één bericht met embeds (banner + één per blok) via `_regels_sync()` / `_regels_body()`; standaardtekst ook in SQL (`_rules_default`).

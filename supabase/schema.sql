@@ -134,7 +134,7 @@ alter table discord_channels add column if not exists last_code    int;    -- an
 alter table discord_channels add column if not exists last_error   text;
 alter table discord_channels add column if not exists period       date;   -- weekdoel/overzicht: de week (maandag) van het bericht
 alter table discord_channels drop constraint if exists discord_channels_channel_check;
-alter table discord_channels add constraint discord_channels_channel_check check (channel in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links', 'afwezig', 'loon'));
+alter table discord_channels add constraint discord_channels_channel_check check (channel in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links', 'afwezig', 'loon', 'promo'));
 
 -- afwezigheid: melden met periode + reden, wie personeel beheert keurt goed of af (afgekeurd telt niet als afwezig)
 create table if not exists absences (
@@ -1057,6 +1057,64 @@ begin
   return null;
 end $$;
 
+-- ---------- promotie ----------
+-- een bericht met hoe je de zaak promoot: in de stad met /ad2 (met het verhaal van nu) en op Discord
+create or replace function _promo_body() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_url text := 'https://tanguyvdp.github.io/Website_Pizzeria_Falcone/';
+  v_dc text := 'https://discord.com/channels/1166791598726721657/1274809173766574100';
+  v_ad text;
+  v_text text;
+begin
+  v_ad := E'🍕 Pizzeria Falcone is terug!\n\n'
+    || E'De pizzeria is weer geopend en de familie Falcone staat te popelen om jullie te verwelkomen!\n\n'
+    || E'De zaak zelf gaat pas vanavond open, maar niet getreurd: onze vending machine staat al klaar! Zo kan je nu al onze nieuwe gerechten proeven.\n\n'
+    || E'Met onze Italiaanse roots brengen we jullie alleen de beste producten, recht uit de keuken van de familie.\n\n'
+    || E'Let op: in de vending machine ligt nog niet het volledige aanbod. Kom vanavond langs om alles te proeven. En voor wie niet kan wachten: de vending machine staat open! 😉\n\n'
+    || E'Buon appetito!\nLa Famiglia Falcone';
+  v_text := 'Hoe meer mensen weten dat we open zijn, hoe meer klanten. En meer klanten betekent meer werk en meer loon voor iedereen. '
+    || 'Promoot de zaak op deze twee manieren:' || E'\n\n'
+    || E'**1️⃣ In de stad · `/ad2`**\n'
+    || 'Typ in-game **/ad2** en plak daarna het verhaal hieronder. Dit is het verhaal voor **de eerste week**:' || E'\n'
+    || '```' || E'\n' || v_ad || E'\n' || '```' || E'\n'
+    || E'**2️⃣ Op Discord**\n'
+    || 'Stuur deze **2 berichten** in [het advertentiekanaal van de stad](' || v_dc || '):' || E'\n'
+    || '⏳ *De berichten volgen binnenkort.*';
+  return jsonb_build_object('content', '', 'allowed_mentions', jsonb_build_object('parse', '[]'::jsonb),
+    'embeds', jsonb_build_array(
+      jsonb_build_object('color', 11740702, 'image', jsonb_build_object('url', v_url || 'assets/img/discord-banner.png')),
+      jsonb_build_object('color', 11740702, 'title', '📣 Zo promoot je Pizzeria Falcone', 'description', v_text,
+        'footer', jsonb_build_object('text', 'Grazie mille voor de reclame! · La Famiglia Falcone'))));
+end $$;
+
+create or replace function _promo_sync(p_force boolean default false) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_cid text; v_mid text; v_old text; v_body jsonb; v_hash text; v_status int; v_content text;
+begin
+  select channel_id, message_id, content_hash into v_cid, v_mid, v_old from discord_channels where channel = 'promo';
+  if v_cid is null or not exists (select 1 from discord_bot) then return; end if;
+  v_body := _promo_body();
+  v_hash := md5(v_body::text);
+  if not p_force and v_mid is not null and v_old = v_hash then return; end if;
+  if v_mid is not null then
+    select status, content into v_status, v_content from _discord_api('PATCH', '/channels/' || v_cid || '/messages/' || v_mid, v_body);
+    if v_status in (403, 404) then v_mid := null; end if;   -- bericht weg, dan nieuw plaatsen
+  end if;
+  if v_mid is null then
+    select status, content into v_status, v_content from _discord_api('POST', '/channels/' || v_cid || '/messages', v_body);
+    if v_status between 200 and 299 then v_mid := v_content::jsonb ->> 'id'; end if;
+  end if;
+  update discord_channels set
+    message_id = v_mid,
+    content_hash = case when v_status between 200 and 299 then v_hash end,
+    last_code = v_status, last_request = null, last_ts = now(),
+    last_error = case when v_status between 200 and 299 then null else left(v_content, 300) end
+  where channel = 'promo';
+exception when others then
+  null;   -- Discord mag een actie op de site nooit tegenhouden
+end $$;
+
 -- ---------- wie is er afwezig ----------
 -- een bericht met wie nu afwezig is en wie de komende 14 dagen (afgekeurde meldingen tellen niet, te keuren wel, met een zandloper)
 create or replace function _afwezig_text() returns text
@@ -1227,6 +1285,11 @@ begin
     end if;
     if r.channel = 'loon' then
       perform _loon_sync(true);
+      v_n := v_n + 1;
+      continue;
+    end if;
+    if r.channel = 'promo' then
+      perform _promo_sync(true);
       v_n := v_n + 1;
       continue;
     end if;
@@ -1691,7 +1754,7 @@ begin
     end if;
     if jsonb_typeof(v_d -> 'channels') = 'object' then
       for v_k, v_v in select * from jsonb_each_text(v_d -> 'channels') loop
-        if v_k not in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links', 'afwezig', 'loon') then continue; end if;
+        if v_k not in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links', 'afwezig', 'loon', 'promo') then continue; end if;
         v_v := trim(coalesce(v_v, ''));
         if v_v = '' then
           delete from discord_channels where channel = v_k;
@@ -1742,6 +1805,7 @@ begin
   if v_d is not null then perform _afwezig_sync(); end if;   -- nieuw kanaal → wie is er afwezig meteen plaatsen
   perform _links_sync();   -- nieuw kanaal, ander weekdoel of andere ongedaan-maak-tijd → uitleg bijwerken (enkel als er iets veranderde)
   perform _loon_sync();    -- idem voor de loon-uitleg
+  if v_d is not null then perform _promo_sync(); end if;   -- nieuw kanaal → promotie-uitleg meteen plaatsen
   if v_roles or v_d ? 'token' then perform _warn_roles_sync_all(true); end if;   -- rollen (opnieuw) geven aan wie warns heeft
 end $$;
 
@@ -2055,6 +2119,8 @@ revoke execute on function _afwezig_trigger() from public, anon, authenticated;
 revoke execute on function _loon_body() from public, anon, authenticated;
 revoke execute on function _loon_sync(boolean) from public, anon, authenticated;
 revoke execute on function _loon_trigger() from public, anon, authenticated;
+revoke execute on function _promo_body() from public, anon, authenticated;
+revoke execute on function _promo_sync(boolean) from public, anon, authenticated;
 revoke execute on function _warn_roles_sync(uuid, boolean) from public, anon, authenticated;
 revoke execute on function _warn_roles_sync_all(boolean) from public, anon, authenticated;
 grant execute on function _is_member(), _can(text), _my_member() to authenticated;   -- nodig voor de leesregels
