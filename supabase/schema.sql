@@ -1089,8 +1089,13 @@ declare
   v_url text := 'https://tanguyvdp.github.io/Website_Pizzeria_Falcone/';
   v_dc text := 'https://discord.com/channels/1166791598726721657/1274809173766574100';
   v_ad text;
+  v_bp text;
   v_text text;
 begin
+  v_bp := E'🍕 PIZZERIA FALCONE IS NU OOK TE VINDEN OP BLOKKENPARK! 🍕\n\n'
+    || E'Goed nieuws! Vanaf nu kun je ook op Blokkenpark genieten van de heerlijke pizza''s van Pizzeria Falcone.\n\n'
+    || E'Kom gezellig langs en ontdek ons aanbod! 🇮🇹🔥\n\n'
+    || E'Pizzeria Falcone – Een stukje Italië op Blokkenpark!';
   v_ad := E'🍕 Pizzeria Falcone is terug!\n\n'
     || E'De pizzeria is weer geopend en de familie Falcone staat te popelen om jullie te verwelkomen!\n\n'
     || E'De zaak zelf gaat pas vanavond open, maar niet getreurd: onze vending machine staat al klaar! Zo kan je nu al onze nieuwe gerechten proeven.\n\n'
@@ -1100,7 +1105,10 @@ begin
   v_text := 'Hoe meer mensen weten dat we open zijn, hoe meer klanten. En meer klanten betekent meer werk en meer loon voor iedereen. '
     || 'Promoot de zaak op deze twee manieren:' || E'\n\n'
     || E'**1️⃣ In de stad · `/ad2`**\n'
-    || 'Typ in-game **/ad2** en plak daarna het verhaal hieronder. Dit is het verhaal voor **de eerste week**:' || E'\n'
+    || 'Typ in-game **/ad2** en plak daarna een van de verhalen hieronder.' || E'\n\n'
+    || E'🆕 **Nieuw: we staan ook op Blokkenpark**\n'
+    || '```' || E'\n' || v_bp || E'\n' || '```' || E'\n'
+    || E'🇮🇹 **De zaak is terug** (de eerste week)\n'
     || '```' || E'\n' || v_ad || E'\n' || '```' || E'\n'
     || E'**2️⃣ Op Discord**\n'
     || 'Stuur deze **2 berichten** in [het advertentiekanaal van de stad](' || v_dc || '):' || E'\n'

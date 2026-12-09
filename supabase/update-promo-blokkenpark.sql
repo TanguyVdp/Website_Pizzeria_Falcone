@@ -1,0 +1,44 @@
+-- Update: promotie-kanaal. Het /ad2-verhaal over Blokkenpark staat er nu bij (bovenaan), het verhaal van de eerste week blijft eronder.
+-- Plak dit hele bestand in de Supabase SQL Editor (nieuwe query) en klik Run. De bot past het bestaande bericht aan.
+
+create or replace function _promo_body() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_url text := 'https://tanguyvdp.github.io/Website_Pizzeria_Falcone/';
+  v_dc text := 'https://discord.com/channels/1166791598726721657/1274809173766574100';
+  v_ad text;
+  v_bp text;
+  v_text text;
+begin
+  v_bp := E'🍕 PIZZERIA FALCONE IS NU OOK TE VINDEN OP BLOKKENPARK! 🍕\n\n'
+    || E'Goed nieuws! Vanaf nu kun je ook op Blokkenpark genieten van de heerlijke pizza''s van Pizzeria Falcone.\n\n'
+    || E'Kom gezellig langs en ontdek ons aanbod! 🇮🇹🔥\n\n'
+    || E'Pizzeria Falcone – Een stukje Italië op Blokkenpark!';
+  v_ad := E'🍕 Pizzeria Falcone is terug!\n\n'
+    || E'De pizzeria is weer geopend en de familie Falcone staat te popelen om jullie te verwelkomen!\n\n'
+    || E'De zaak zelf gaat pas vanavond open, maar niet getreurd: onze vending machine staat al klaar! Zo kan je nu al onze nieuwe gerechten proeven.\n\n'
+    || E'Met onze Italiaanse roots brengen we jullie alleen de beste producten, recht uit de keuken van de familie.\n\n'
+    || E'Let op: in de vending machine ligt nog niet het volledige aanbod. Kom vanavond langs om alles te proeven. En voor wie niet kan wachten: de vending machine staat open! 😉\n\n'
+    || E'Buon appetito!\nLa Famiglia Falcone';
+  v_text := 'Hoe meer mensen weten dat we open zijn, hoe meer klanten. En meer klanten betekent meer werk en meer loon voor iedereen. '
+    || 'Promoot de zaak op deze twee manieren:' || E'\n\n'
+    || E'**1️⃣ In de stad · `/ad2`**\n'
+    || 'Typ in-game **/ad2** en plak daarna een van de verhalen hieronder.' || E'\n\n'
+    || E'🆕 **Nieuw: we staan ook op Blokkenpark**\n'
+    || '```' || E'\n' || v_bp || E'\n' || '```' || E'\n'
+    || E'🇮🇹 **De zaak is terug** (de eerste week)\n'
+    || '```' || E'\n' || v_ad || E'\n' || '```' || E'\n'
+    || E'**2️⃣ Op Discord**\n'
+    || 'Stuur deze **2 berichten** in [het advertentiekanaal van de stad](' || v_dc || '):' || E'\n'
+    || '⏳ *De berichten volgen binnenkort.*';
+  return jsonb_build_object('content', '', 'allowed_mentions', jsonb_build_object('parse', '[]'::jsonb),
+    'embeds', jsonb_build_array(
+      jsonb_build_object('color', 11740702, 'image', jsonb_build_object('url', v_url || 'assets/img/discord-banner.png')),
+      jsonb_build_object('color', 11740702, 'title', '📣 Zo promoot je Pizzeria Falcone', 'description', v_text,
+        'footer', jsonb_build_object('text', 'Grazie mille voor de reclame! · La Famiglia Falcone'))));
+end $$;
+
+select _promo_sync();
+
+-- resultaat: code 200 = bijgewerkt
+select channel, last_code, last_error from discord_channels where channel = 'promo';
