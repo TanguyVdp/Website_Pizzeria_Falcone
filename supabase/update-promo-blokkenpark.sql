@@ -16,7 +16,7 @@ begin
     || E'Kom gezellig langs en ontdek ons aanbod! 🇮🇹🔥\n\n'
     || E'Pizzeria Falcone – Een stukje Italië op Blokkenpark!';
   v_dicht := E'🍕 PIZZERIA FALCONE 🍕\n\n'
-    || E'We zijn even gesloten, maar onze **vending machine** staat open! 🥤\n'
+    || E'We zijn even gesloten, maar onze vending machine staat open! 🥤\n'
     || E'📍 Postcode 8188\n\n'
     || E'Authentieke pizza''s uit Italië, recht uit de keuken van de familie Falcone!\n\n'
     || E'Buon appetito! 💚🤍❤️\n'
