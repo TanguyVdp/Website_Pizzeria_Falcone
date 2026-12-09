@@ -52,6 +52,7 @@
       const wk = L.week(0);
       const mine = L.entries({ memberId: me.id, kind: 'levering' });
       const myWeek = L.sum(L.entries({ memberId: me.id, kind: 'levering', ...wk }));
+      const levGoal = L.weekDeliveries(), levOk = myWeek.count >= levGoal;
       const team = L.sum(L.entries({ kind: 'levering', ...wk }));
       const beheer = store.can('beheer');
       const list = beheer ? L.entries({ kind: 'levering' }) : mine;
@@ -62,14 +63,19 @@
         ${C.pageHead({
           eyebrow: 'Keuken',
           title: '<em>Leveringen</em> in de stad',
-          sub: `Breng onze producten naar klanten in de stad. Voor elk product dat je verkoopt krijg je <b>${U.eur(pay)}</b> van de pizzeria, bovenop je productie.`
+          sub: `Breng onze producten naar klanten in de stad. Voor elk product dat je verkoopt krijg je <b>${U.eur(pay)}</b> van de pizzeria, bovenop je productie.${L.weekDeliveries() ? ` Iedereen doet minstens <b>${L.weekDeliveries()} leveringen per week</b> (weekdoel).` : ''}`
         })}
 
         <div class="lev-hero">
         <div class="lev-banner"><img src="assets/img/leveringen-banner.png" alt="Pizzeria Falcone · Leveringen"></div>
         <div class="lev-kpis">
           ${C.kpi({ label: 'Per verkocht product', value: U.eur(pay), sub: 'van de pizzeria', icon: 'euro', tone: 'green', cls: 'accent' })}
-          ${C.kpi({ label: 'Jij · deze week', value: U.num(myWeek.qty), sub: `${myWeek.count} ${U.plural(myWeek.count, 'levering', 'leveringen')} · ${U.eur(myWeek.amount)}`, icon: 'truck', tone: 'blurple' })}
+          ${levGoal ? C.kpi({ label: 'Leveringen deze week', icon: 'truck', tone: levOk ? 'green' : 'blurple', cls: 'kpi-goal',
+              value: `${myWeek.count}<span class="k-of"> / ${levGoal}</span>`,
+              sub: `<div class="goal-bar ${levOk ? 'done' : ''}"><i style="width:${Math.min(100, Math.round(myWeek.count / levGoal * 100))}%"></i></div>`
+                + (levOk ? `<b class="goal-ok">${I('target', 13)}${levGoal} leveringen gehaald!</b>` : `Nog <b>${levGoal - myWeek.count}</b> voor je weekdoel`)
+                + ` · ${U.num(myWeek.qty)} stuks` })
+            : C.kpi({ label: 'Jij · deze week', value: U.num(myWeek.qty), sub: `${myWeek.count} ${U.plural(myWeek.count, 'levering', 'leveringen')} · ${U.eur(myWeek.amount)}`, icon: 'truck', tone: 'blurple' })}
           ${C.kpi({ label: 'Team · deze week', value: U.num(team.qty), sub: `stuks geleverd in ${team.count} ${U.plural(team.count, 'levering', 'leveringen')}`, icon: 'users', tone: 'muted' })}
           ${C.kpi({ label: 'Neem mee', value: `${App.LEVERING.TAKE} stuks`, sub: 'van één product, voor je start', icon: 'box', tone: 'gold' })}
         </div>

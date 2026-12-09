@@ -106,6 +106,7 @@ create table if not exists settings (
 );
 alter table settings add column if not exists discord_guild_id text check (discord_guild_id ~ '^\d{17,20}$');   -- server-ID (warn-rollen)
 alter table settings add column if not exists week_goal int not null default 400 check (week_goal between 0 and 100000);   -- stuks per persoon per week, 0 = geen
+alter table settings add column if not exists week_deliveries int not null default 10 check (week_deliveries between 0 and 1000);   -- leveringen per persoon per week, 0 = geen
 alter table settings add column if not exists delivery_pay numeric(12,2) not null default 100 check (delivery_pay between 0 and 1000000);   -- leveringen: uitbetaling per verkocht product
 alter table settings add column if not exists rules    text check (char_length(rules) <= 8000);   -- huisregels (leeg = standaardtekst van de site)
 alter table settings add column if not exists rules_ts timestamptz;
@@ -532,22 +533,28 @@ create or replace function _weekdoel_text(p_week date, p_final boolean default f
 language plpgsql stable security definer set search_path = public as $$
 declare
   v_goal int := (select week_goal from settings where id);
+  v_lev int := coalesce((select week_deliveries from settings where id), 0);
   v_from timestamptz := p_week::timestamp at time zone 'Europe/Brussels';
   v_to   timestamptz := (p_week + 7)::timestamp at time zone 'Europe/Brussels';
   v text; r record; v_n int := 0; v_team int := (select count(*) from members where active);
 begin
   v := '## 🎯 Weekdoel · week ' || to_char(p_week, 'IW') || case when p_final then ' · afgesloten' else '' end
-    || E'\nDoel: **' || v_goal || ' stuks** per persoon · ' || to_char(p_week, 'DD/MM') || ' t.e.m. ' || to_char(p_week + 6, 'DD/MM') || E'\n';
+    || E'\nDoel: ' || concat_ws(' + ', case when v_goal > 0 then '**' || v_goal || ' stuks**' end,
+                             case when v_lev > 0 then '**' || v_lev || ' leveringen**' end) || ' per persoon · ' || to_char(p_week, 'DD/MM') || ' t.e.m. ' || to_char(p_week + 6, 'DD/MM') || E'\n';
   for r in
     with per_entry as (
-      select e.member_id, e.ts, sum(coalesce((i ->> 'qty')::int, 0)) as q
+      select e.member_id, e.ts, e.kind, sum(coalesce((i ->> 'qty')::int, 0)) as q
       from entries e cross join lateral jsonb_array_elements(e.items) i
-      where e.ts >= v_from and e.ts < v_to and e.kind = 'productie'
-      group by e.id, e.member_id, e.ts
+      where e.ts >= v_from and e.ts < v_to
+      group by e.id, e.member_id, e.ts, e.kind
     ), cum as (
-      select member_id, ts, sum(q) over (partition by member_id order by ts rows unbounded preceding) as tot from per_entry
+      -- stuks gemaakt (enkel productie) en aantal leveringen, opgeteld in de tijd
+      select member_id, ts,
+             sum(case when kind = 'productie' then q else 0 end) over (partition by member_id order by ts rows unbounded preceding) as tot,
+             sum(case when kind = 'levering' then 1 else 0 end) over (partition by member_id order by ts rows unbounded preceding) as lev
+      from per_entry
     ), hit as (
-      select member_id, min(ts) filter (where tot >= v_goal) as reached from cum group by member_id
+      select member_id, min(ts) filter (where tot >= v_goal and lev >= v_lev) as reached from cum group by member_id
     )
     select m.name, m.discord_id, h.reached from hit h join members m on m.id = h.member_id
     where h.reached is not null and m.active order by h.reached
@@ -634,7 +641,7 @@ create or replace function _week_msg_text(p_channel text, p_week date, p_final b
 language plpgsql stable security definer set search_path = public as $$
 begin
   if p_channel = 'weekdoel' then
-    if coalesce((select week_goal from settings where id), 0) = 0 then return null; end if;
+    if (select coalesce(week_goal, 0) = 0 and coalesce(week_deliveries, 0) = 0 from settings where id) then return null; end if;
     return _weekdoel_text(p_week, p_final);
   elsif p_channel = 'overzicht' then
     return _overzicht_text(p_week, p_final);
@@ -826,7 +833,7 @@ language sql immutable as $$ select '## 1. Gedrag
 - Alles wat je maakt, voer je meteen en eerlijk in op het portaal.
 - Valse of opgeblazen invoer betekent ontslag, en je openstaande uitbetaling vervalt.
 - Volg de prioriteiten: **Urgent** eerst, **Niet maken** maak je niet.
-- Het weekdoel is **400 stuks**. Een keer niet halen is geen probleem, structureel niet halen betekent een gesprek.
+- Het weekdoel is **400 stuks** en **10 leveringen**. Een keer niet halen is geen probleem, structureel niet halen betekent een gesprek.
 
 ## 6. Geld & kassa
 - Alles loopt via de kassa. Je rekent de prijzen van de menukaart en geeft geen eigen kortingen zonder toestemming van de leiding.
@@ -925,6 +932,7 @@ declare
   v_url text := 'https://tanguyvdp.github.io/Website_Pizzeria_Falcone/';
   v_undo int := coalesce((select undo_minutes from settings where id), 15);
   v_goal int := coalesce((select week_goal from settings where id), 400);
+  v_levg int := coalesce((select week_deliveries from settings where id), 10);
   v_pay text := coalesce('<#' || (select channel_id from discord_channels where channel = 'uitbetalingen') || '>', '#uitbetalingen');
   v_rules text := coalesce('<#' || (select channel_id from discord_channels where channel = 'regels') || '>', '#regels-info');
   v_week text := coalesce('<#' || (select channel_id from discord_channels where channel = 'weekdoel') || '>', '#weekminimum');
@@ -937,7 +945,9 @@ begin
     || case when v_undo > 0 then ' Foutje? Je kan je invoer nog **' || v_undo || ' minuten** zelf verwijderen.' else '' end || E'\n\n'
     || E'**🚩 Wat moet er gemaakt worden?**\n' || 'Op het *Overzicht* zie je de prioriteiten. **Urgent** maak je eerst. Wat op **Niet maken** staat, kan je niet invoeren.' || E'\n\n'
     || E'**💶 Je geld**\n' || 'Bij *Mijn productie* zie je wat je gemaakt hebt en hoeveel er nog openstaat. Elke uitbetaling verschijnt in ' || v_pay || '.' || E'\n\n'
-    || case when v_goal > 0 then E'**🎯 Weekdoel**\n' || 'Haal **' || _num(v_goal) || ' stuks** per week. Wie het haalt, komt in ' || v_week || '.' || E'\n\n' else '' end
+    || case when v_goal > 0 or v_levg > 0 then E'**🎯 Weekdoel**\n' || 'Haal per week '
+         || concat_ws(' en ', case when v_goal > 0 then '**' || _num(v_goal) || ' stuks**' end, case when v_levg > 0 then '**' || v_levg || ' leveringen**' end)
+         || '. Wie het haalt, komt in ' || v_week || '.' || E'\n\n' else '' end
     || E'**📅 Afwezig?**\n' || 'Meld het op voorhand via *Afwezigheid*. De leiding keurt het goed.' || E'\n\n'
     || E'**📜 Huisregels**\n' || 'Lees ze op het portaal of in ' || v_rules || '. Wie ze overtreedt, krijgt een warn.';
   return jsonb_build_object('content', '', 'allowed_mentions', jsonb_build_object('parse', '[]'::jsonb),
@@ -989,6 +999,7 @@ declare
   v_week text := coalesce('<#' || (select channel_id from discord_channels where channel = 'weekdoel') || '>', '#weekminimum');
   v_lev text := coalesce('<#' || (select channel_id from discord_channels where channel = 'leveringen') || '>', '#leveringen');
   v_levpay numeric := coalesce((select delivery_pay from settings where id), 100);
+  v_levg int := coalesce((select week_deliveries from settings where id), 10);
   v_min numeric; v_max numeric; v_list text := ''; v_rate text; v_text text; r record;
 begin
   select min(pay), max(pay) into v_min, v_max from products where active;
@@ -1012,14 +1023,18 @@ begin
     || 'In ' || v_open || ' staat wie nog geld moet krijgen.' || E'\n\n'
     || E'**💸 Stap 3 · Uitbetaling**\n' || 'De leiding betaalt je openstaande bedrag uit. Elke uitbetaling verschijnt in ' || v_paych || '. '
     || 'Wat uitbetaald is, staat vast en kan niet meer verwijderd worden.' || E'\n\n'
-    || case when v_goal > 0 then
-         E'**🎯 Weekminimum**\n' || 'Iedereen maakt minstens **' || _num(v_goal) || ' stuks per week** (maandag t.e.m. zondag)'
-         || case when v_min is not null and v_min = v_max then ', goed voor **' || _eur(v_goal * v_min) || '**' else '' end || '. '
+    || case when v_goal > 0 or v_levg > 0 then
+         E'**🎯 Weekminimum**\n' || 'Iedereen ' || concat_ws(' en ',
+           case when v_goal > 0 then 'maakt minstens **' || _num(v_goal) || ' stuks**'
+             || case when v_min is not null and v_min = v_max then ' (goed voor **' || _eur(v_goal * v_min) || '**)' else '' end end,
+           case when v_levg > 0 then 'doet minstens **' || v_levg || ' leveringen**' end) || ' per week (maandag t.e.m. zondag). '
          || 'Hoeveel je deze week al hebt, zie je op het portaal. Haal je het, dan kom je in ' || v_week || '. '
          || 'Een keer niet halen is geen probleem, structureel niet halen betekent een gesprek. Kan je een week niet? Meld het op voorhand bij *Afwezigheid*.' || E'\n\n'
        else '' end
     || E'**🚚 Leveringen**\n' || 'Verkoop je producten aan klanten in de stad, dan krijg je **' || _eur(v_levpay) || ' per verkocht product** extra. '
-    || 'Hoe dat werkt, staat in ' || v_lev || '. Leveringen tellen niet mee voor het weekminimum.' || E'\n\n'
+    || 'Hoe dat werkt, staat in ' || v_lev || '. '
+    || case when v_levg > 0 then 'Elke levering die je invult, telt mee voor je **' || v_levg || ' leveringen** per week. De verkochte stuks tellen niet mee voor je gemaakte stuks.'
+            else 'Leveringen tellen niet mee voor het weekminimum.' end || E'\n\n'
     || E'**⚠️ Let op**\n'
     || '- Voer enkel in wat je echt gemaakt hebt. Valse of opgeblazen invoer betekent **ontslag** en je openstaande geld vervalt.' || E'\n'
     || '- Volg de prioriteiten: **Urgent** eerst. Wat op **Niet maken** staat, kan je niet invoeren en wordt dus niet betaald.';
@@ -1189,10 +1204,12 @@ language plpgsql stable security definer set search_path = public as $$
 declare
   v_url text := 'https://tanguyvdp.github.io/Website_Pizzeria_Falcone/';
   v_pay numeric := coalesce((select delivery_pay from settings where id), 100);
+  v_levg int := coalesce((select week_deliveries from settings where id), 10);
   v_logs text := coalesce('<#' || (select channel_id from discord_channels where channel = 'leveringen-logs') || '>', '#leveringen-logs');
   v_text text;
 begin
-  v_text := 'Breng onze producten naar klanten in de stad. Voor elk product dat je verkoopt krijg je **' || _eur(v_pay) || '** van de pizzeria, bovenop je productie.' || E'\n\n'
+  v_text := 'Breng onze producten naar klanten in de stad. Voor elk product dat je verkoopt krijg je **' || _eur(v_pay) || '** van de pizzeria, bovenop je productie.'
+    || case when v_levg > 0 then ' Iedereen doet minstens **' || v_levg || ' leveringen per week**: dat hoort bij het weekdoel.' else '' end || E'\n\n'
     || E'**1️⃣ Neem 100 stuks mee**\n' || 'Neem **100 stuks van één product** mee uit de zaak voor je start. Zonder producten op zak krijg je **geen marker** naar de klant!' || E'\n\n'
     || E'**2️⃣ Ga naar de achterkant**\n' || 'Loop links rond de pizzeria en ga binnen via de deur naast de gele kratten.' || E'\n\n'
     || E'**3️⃣ Start aan de trap**\n' || 'Binnen, aan de **trap naar boven**, hangt een kastje. Kijk ernaar (oogje) en kies **Bestelbus pizza**.' || E'\n\n'
@@ -1565,7 +1582,7 @@ begin
 end $$;
 
 -- levering: één product, zoveel stuks verkocht aan een NPC in de stad. Uitbetaling per stuk = settings.delivery_pay (momentopname),
--- de stuks gaan uit de voorraad van de zaak (nooit onder 0). Telt niet mee voor het weekdoel (dat is enkel productie).
+-- de stuks gaan uit de voorraad van de zaak (nooit onder 0). De stuks tellen niet mee voor het weekdoel, de levering zelf wel (week_deliveries).
 create or replace function fn_log_delivery(p_product uuid, p_qty int, p_note text default '') returns json
 language plpgsql security definer set search_path = public, auth as $$
 declare
@@ -1967,6 +1984,11 @@ begin
     v_u := _int(p_patch ->> 'weekGoal');
     if v_u is null or v_u not between 0 and 100000 then raise exception 'ONGELDIGE_INSTELLING'; end if;
     update settings set week_goal = v_u where id;
+  end if;
+  if p_patch ? 'weekDeliveries' then
+    v_u := _int(p_patch ->> 'weekDeliveries');
+    if v_u is null or v_u not between 0 and 1000 then raise exception 'ONGELDIGE_INSTELLING'; end if;
+    update settings set week_deliveries = v_u where id;
   end if;
   if p_patch ? 'deliveryPay' then
     v_m := _dec(replace(p_patch ->> 'deliveryPay', ',', '.'));

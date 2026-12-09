@@ -37,6 +37,7 @@
       const ann = db.settings.announcement;
       const lastPay = L.payouts(me.id)[0];
       const goal = L.weekGoal(), goalPct = goal ? Math.min(100, Math.round(myWeek.qty / goal * 100)) : 0;
+      const wp = L.weekProgress(me.id, wk);
       const weeks = L.weekly(8);
       const best = weeks.reduce((a, w) => (w.qty > a.qty ? w : a), weeks[0]);
       const past = weeks.slice(0, -1).filter(w => w.qty);   // gemiddelde van de vorige weken waarin er gewerkt werd
@@ -79,11 +80,13 @@
 
         <div class="grid g-4 mt">
           ${C.kpi({ label: 'Mijn openstaand saldo', value: U.eur(myOpen.amount), sub: myOpen.qty ? `${U.num(myOpen.qty)} stuks nog niet uitbetaald` : 'Alles is uitbetaald', icon: 'wallet', tone: 'gold', cls: 'accent' })}
-          ${goal ? C.kpi({ label: 'Deze week gemaakt', icon: 'pizza', tone: myWeek.qty >= goal ? 'green' : 'red', cls: 'kpi-goal',
+          ${goal ? C.kpi({ label: 'Deze week gemaakt', icon: 'pizza', tone: wp.done ? 'green' : 'red', cls: 'kpi-goal',
               value: `${U.num(myWeek.qty)}<span class="k-of"> / ${U.num(goal)}</span>`,
               sub: `<div class="goal-bar ${myWeek.qty >= goal ? 'done' : ''}"><i style="width:${goalPct}%"></i></div>`
-                + (myWeek.qty >= goal ? `<b class="goal-ok">${I('target', 13)}Weekdoel gehaald!</b>` : `Nog <b>${U.num(goal - myWeek.qty)}</b> voor je weekdoel`)
-                + ` · ${U.eur(myWeek.amount)}` })
+                + (wp.done ? `<b class="goal-ok">${I('target', 13)}Weekdoel gehaald!</b>`
+                  : myWeek.qty >= goal ? `<b class="goal-ok">${I('check', 13)}${U.num(goal)} stuks gehaald</b>` : `Nog <b>${U.num(goal - myWeek.qty)}</b> stuks`)
+                + ` · ${U.eur(myWeek.amount)}`
+                + (wp.levGoal ? `<a class="goal-lev ${wp.lev >= wp.levGoal ? 'ok' : ''}" href="#/leveringen">${I('truck', 13)}<b>${wp.lev} / ${wp.levGoal}</b> leveringen${wp.lev >= wp.levGoal ? ' ✓' : ` · nog ${wp.levGoal - wp.lev}`}</a>` : '') })
             : C.kpi({ label: 'Deze week gemaakt', value: U.num(myWeek.qty), sub: `${myWeek.count} ${U.plural(myWeek.count, 'invoer', 'invoeren')} · ${U.eur(myWeek.amount)}`, icon: 'pizza', tone: 'red' })}
           ${C.kpi({ label: 'Mijn plaats deze week', value: myRank ? '#' + myRank : '—', sub: myRank ? `van ${board.length} actieve collega's` : 'Nog niets gemaakt deze week', icon: 'trophy', tone: 'green' })}
           ${C.kpi({ label: 'Team vandaag', value: U.num(teamToday.qty), sub: `stuks door ${new Set(L.entries({ ...td, kind: 'productie' }).map(e => e.memberId)).size} collega's`, icon: 'users', tone: 'muted' })}
@@ -114,7 +117,7 @@
                   <span class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</span>
                   ${C.person(r.member, C.roleBadge(r.member.role, 'sm'), 'sm')}
                   <div class="grow"></div>
-                  <div class="r"><div class="strong num">${goal && r.qty >= goal ? `<span class="goal-hit" title="Weekdoel gehaald">${I('target', 14)}</span>` : ''}${U.num(r.qty)}</div><div class="cell-sub">stuks</div></div>
+                  <div class="r"><div class="strong num">${L.weekProgress(r.memberId, wk).done ? `<span class="goal-hit" title="Weekdoel gehaald (stuks + leveringen)">${I('target', 14)}</span>` : ''}${U.num(r.qty)}</div><div class="cell-sub">stuks</div></div>
                 </div>`).join('') || C.empty('trophy', 'Nog geen productie', 'De eerste invoer van de week staat bovenaan.')}
             </div>
             ${rankLine ? `<div class="rank-line">${I(rankLine.icon, 16)}<span>${rankLine.text}</span></div>` : ''}

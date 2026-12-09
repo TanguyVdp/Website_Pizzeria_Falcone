@@ -218,6 +218,7 @@
         tagline: 'La Famiglia · Est. 1962 · Napoli',
         undoMinutes: App.RULES.UNDO_MINUTES,
         weekGoal: App.RULES.WEEK_GOAL,
+        weekDeliveries: App.RULES.WEEK_DELIVERIES,
         deliveryPay: App.LEVERING.PAY,
         announcement: {
           text: 'Er komt vanavond een groot event aan de pier — we hebben véél Margherita en Cappuccino nodig. Energy Vodka even niet maken tot nieuwe voorraad binnen is. Grazie mille!',
@@ -566,6 +567,7 @@
         rulesOnly = Object.keys(patch).length === 1;
       }
       if (patch.weekGoal !== undefined) { const w = int(patch.weekGoal, 0, 100000); if (w == null) fail('ONGELDIGE_INSTELLING'); st.weekGoal = w; }
+      if (patch.weekDeliveries !== undefined) { const w = int(patch.weekDeliveries, 0, 1000); if (w == null) fail('ONGELDIGE_INSTELLING'); st.weekDeliveries = w; }
       if (patch.deliveryPay !== undefined) { const v = money(patch.deliveryPay); if (v == null || v > 1000000) fail('ONGELDIGE_PRIJS'); st.deliveryPay = v; }
       // discord: { token: '…' | '' (behouden) | null (loskoppelen), channels: { kanaal: id | '' } } — zelfde regels als fn_save_settings
       const changes = [], dc = st.discord, pd = patch.discord || {};

@@ -29,6 +29,7 @@ App.RULES = {
   UNDO_MINUTES: 15,             // zo lang kan een medewerker een eigen invoer nog verwijderen
   MAX_QTY_PER_LINE: 500,        // max aantal stuks per product per invoer
   WEEK_GOAL: 400,               // standaard weekdoel: stuks per persoon per week (0 = geen weekdoel; aan te passen in Instellingen)
+  WEEK_DELIVERIES: 10,          // en zoveel leveringen per persoon per week (elke ingevulde levering telt als één; 0 = geen)
   DISCORD_ID: /^\d{17,20}$/,    // geldig Discord-ID (ook voor kanaal-ID's)
   BOT_TOKEN: /^[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{20,}$/,
   BOT_PERMISSIONS: 268454912    // Kanalen bekijken + Berichten versturen + Links insluiten + Rollen beheren (warn-rollen)
@@ -137,7 +138,7 @@ App.HOUSE_RULES = { MAX: 8000, DEFAULT: `## 1. Gedrag
 - Alles wat je maakt, voer je meteen en eerlijk in op het portaal.
 - Valse of opgeblazen invoer betekent ontslag, en je openstaande uitbetaling vervalt.
 - Volg de prioriteiten: **Urgent** eerst, **Niet maken** maak je niet.
-- Het weekdoel is **400 stuks**. Een keer niet halen is geen probleem, structureel niet halen betekent een gesprek.
+- Het weekdoel is **400 stuks** en **10 leveringen**. Een keer niet halen is geen probleem, structureel niet halen betekent een gesprek.
 
 ## 6. Geld & kassa
 - Alles loopt via de kassa. Je rekent de prijzen van de menukaart en geeft geen eigen kortingen zonder toestemming van de leiding.

@@ -62,7 +62,8 @@ Rollen: enkel eigenaar, mede-eigenaar, manager en kok (leverancier/shopmedewerke
 - Discord-kanalen (`App.DISCORD_CHANNELS` ↔ check op `discord_channels`): productie-logs, uitbetalingen, prioriteiten, beheer-logs, warns, afwezigheid
   (logs via pg_net, async) en ledenlijst = één bericht dat `_ledenlijst_sync()` bewerkt via de extensie `http` (synchroon PATCH,
   pg_net kan geen PATCH). Triggers op members/absences + pg_cron elk kwartier (nieuwe dag). Rollen: `emoji`/`plural` in App.ROLES ↔ `_role_emoji`/`_role_plural`.
-- Weekdoel: KPI "Deze week gemaakt" toont x / weekGoal (`L.weekGoal()`), overzicht heeft ook "Productie per week" (`L.weekly(n)`).
+- Weekdoel = `weekGoal` stuks gemaakt (productie) **én** `weekDeliveries` leveringen (aantal ingevulde leveringen, SQL `week_deliveries`, standaard 10);
+  `L.weekProgress(memberId)` → { made, lev, done }. KPI "Deze week gemaakt" toont x / weekGoal (`L.weekGoal()`) + een regel x / 10 leveringen, overzicht heeft ook "Productie per week" (`L.weekly(n)`).
   Discord `#weekdoel` = één bericht per week (`discord_channels.period` = maandag) dat `_weekdoel_sync()` bewerkt via `http` als er iemand
   bij komt die het doel haalde (trigger op entries + pg_cron elk kwartier); nieuwe week → oud bericht verwijderd, nieuw bericht (`_week_msg_cleanup` ruimt achtergebleven oude weekberichten van de bot op).
   `#overzicht` = idem met hoeveel er die week gemaakt is (`_overzicht_text`, pg_cron elke minuut, enkel PATCH als de tekst veranderde).
@@ -88,13 +89,13 @@ Rollen: enkel eigenaar, mede-eigenaar, manager en kok (leverancier/shopmedewerke
 - Leveringen (pagina `views/leveringen.js`, voor iedereen): producten verkopen aan NPCs in de stad, `settings.deliveryPay` (SQL `delivery_pay`, standaard
   `App.LEVERING.PAY` = 100) per stuk. Een levering = gewone `entries`-rij met `kind: 'levering'` (productie = `'productie'`), zodat uitbetalen/openstaand
   vanzelf werkt. `logDelivery(productId, qty, note)` / `fn_log_delivery` trekt de productvoorraad af, `deleteEntry` zet ze terug. Weekdoel, ranglijst,
-  grafieken en `#weekdoel`/`#overzicht` tellen enkel productie (`L.entries({ kind: 'productie' })`). Tutorial: `assets/video/levering-tutorial.mp4` + stills
+  grafieken en `#overzicht` tellen enkel productie (`#weekdoel` telt ook het aantal leveringen) (`L.entries({ kind: 'productie' })`). Tutorial: `assets/video/levering-tutorial.mp4` + stills
   `assets/img/levering/*.jpg`. Discord: logtype `levering` → `#leveringen-logs` (leeg = `#productie-logs`), `#leveringen` = één uitlegbericht
   (`_leveringen_body()` / `_leveringen_sync()`). Live: `supabase/update-leveringen.sql`.
 - Huisregels: pagina `views/regels.js` (groep Team). Tekst = `settings.rules` (SQL `rules`, `rules_ts`, `rules_by`), leeg = `App.HOUSE_RULES.DEFAULT`.
   Opmaak: `## 1. Titel` = blok, `- ` = regel, `**vet**`. Enkel recht `instellingen` bewerkt (via `saveSettings({ rules })`).
   Discord `#regels` = één bericht met embeds (banner + één per blok) via `_regels_sync()` / `_regels_body()`; standaardtekst ook in SQL (`_rules_default`).
-- `settings` { name, tagline, undoMinutes, weekGoal (stuks/persoon/week, 0 = geen; SQL `week_goal`), deliveryPay, announcement,
+- `settings` { name, tagline, undoMinutes, weekGoal (stuks/persoon/week, 0 = geen; SQL `week_goal`), weekDeliveries (SQL `week_deliveries`), deliveryPay, announcement,
   discord: { bot: bool, botId, channels: { kanaal: kanaal-ID | '' }, status: { kanaal: { code, error, ts } },
   guildId, roles: { 'warn-1': rol-ID | '' }, roleStatus: { rol: { code, error, ts } } } }
   (live gevuld door `fn_discord_status`; `status` = antwoord van Discord op het laatste bericht, uit `net._http_response`).

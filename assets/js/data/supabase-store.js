@@ -27,7 +27,7 @@
   };
   const t = v => (v ? Date.parse(v) : null);
   const num = v => (v == null ? 0 : Number(v));
-  let hasWeekGoal = true, hasRules = true, hasDelivery = true;
+  let hasWeekGoal = true, hasRules = true, hasDelivery = true, hasWeekLev = true;
 
   // status: 'anon' (niet ingelogd) | 'setup' (nog niemand in de lijst) | 'unlinked' | 'inactive' | 'member'
   const auth = { status: 'anon', discordId: null, memberId: null, discordName: null };
@@ -115,11 +115,13 @@
       hasWeekGoal = !data || 'week_goal' in data;   // ontbreekt = schema.sql nog niet opnieuw gedraaid
       hasRules = !data || 'rules' in data;
       hasDelivery = !data || 'delivery_pay' in data;
+      hasWeekLev = !data || 'week_deliveries' in data;
       db.settings = {
         name: s.name || 'Pizzeria Falcone', tagline: s.tagline || '',
         undoMinutes: s.undo_minutes == null ? 15 : s.undo_minutes,
         weekGoal: s.week_goal == null ? App.RULES.WEEK_GOAL : s.week_goal,
         deliveryPay: s.delivery_pay == null ? App.LEVERING.PAY : num(s.delivery_pay),
+        weekDeliveries: s.week_deliveries == null ? App.RULES.WEEK_DELIVERIES : s.week_deliveries,
         rules: s.rules || null, rulesTs: t(s.rules_ts), rulesBy: s.rules_by || null,
         maintenance: !!s.maintenance, maintenanceText: s.maintenance_text || '', maintenanceTs: t(s.maintenance_ts), maintenanceBy: s.maintenance_by || null,
         announcement: s.announcement_text ? { text: s.announcement_text, ts: t(s.announcement_ts), byId: s.announcement_by } : null,
@@ -321,7 +323,7 @@
       const st = db.settings, pd = patch.discord || {};
       const missed = Object.entries(pd.channels || {}).some(([k, v]) => String(v || '').trim() && st.discord.channels[k] !== String(v).trim())
         || (patch.weekGoal !== undefined && !hasWeekGoal) || (patch.rules !== undefined && !hasRules)
-        || (patch.deliveryPay !== undefined && !hasDelivery);
+        || (patch.deliveryPay !== undefined && !hasDelivery) || (patch.weekDeliveries !== undefined && !hasWeekLev);
       if (missed) throw new Error('DB_VEROUDERD');
       if (patch.discord) recheckDiscord();
     },

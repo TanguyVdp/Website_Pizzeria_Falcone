@@ -86,6 +86,15 @@
   });
   // weekdoel per persoon (0 = geen)
   L.weekGoal = () => { const g = db().settings.weekGoal; return g == null ? App.RULES.WEEK_GOAL : g; };
+  // + zoveel leveringen per persoon per week (elke ingevulde levering telt als één, 0 = geen)
+  L.weekDeliveries = () => { const g = db().settings.weekDeliveries; return g == null ? App.RULES.WEEK_DELIVERIES : g; };
+  // weekdoel van één persoon: gemaakt (stuks) en geleverd (aantal leveringen) in die week; done = allebei gehaald
+  L.weekProgress = (memberId, range = L.week(0)) => {
+    const made = L.sum(L.entries({ memberId, ...range, kind: 'productie' })).qty;
+    const lev = L.entries({ memberId, ...range, kind: 'levering' }).length;
+    const goal = L.weekGoal(), levGoal = L.weekDeliveries(), any = goal > 0 || levGoal > 0;
+    return { made, lev, goal, levGoal, any, done: any && made >= goal && lev >= levGoal };
+  };
   // leveringen: uitbetaling per verkocht product (instelling, standaard App.LEVERING.PAY)
   L.deliveryPay = () => { const v = db().settings.deliveryPay; return v == null ? App.LEVERING.PAY : v; };
 
