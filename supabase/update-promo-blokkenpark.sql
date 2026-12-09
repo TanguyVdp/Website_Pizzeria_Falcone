@@ -1,4 +1,4 @@
--- Update: promotie-kanaal. Het /ad2-verhaal over Blokkenpark staat er nu bij (bovenaan), het verhaal van de eerste week blijft eronder.
+-- Update: promotie-kanaal. Twee /ad2-verhalen erbij: Blokkenpark (bovenaan) en zaak dicht maar vending open. Het verhaal van de eerste week blijft eronder.
 -- Plak dit hele bestand in de Supabase SQL Editor (nieuwe query) en klik Run. De bot past het bestaande bericht aan.
 
 create or replace function _promo_body() returns jsonb
@@ -8,12 +8,19 @@ declare
   v_dc text := 'https://discord.com/channels/1166791598726721657/1274809173766574100';
   v_ad text;
   v_bp text;
+  v_dicht text;
   v_text text;
 begin
   v_bp := E'🍕 PIZZERIA FALCONE IS NU OOK TE VINDEN OP BLOKKENPARK! 🍕\n\n'
     || E'Goed nieuws! Vanaf nu kun je ook op Blokkenpark genieten van de heerlijke pizza''s van Pizzeria Falcone.\n\n'
     || E'Kom gezellig langs en ontdek ons aanbod! 🇮🇹🔥\n\n'
     || E'Pizzeria Falcone – Een stukje Italië op Blokkenpark!';
+  v_dicht := E'🍕 PIZZERIA FALCONE 🍕\n\n'
+    || E'We zijn even gesloten, maar onze **vending machine** staat open! 🥤\n'
+    || E'📍 Postcode 8188\n\n'
+    || E'Authentieke pizza''s uit Italië, recht uit de keuken van de familie Falcone!\n\n'
+    || E'Buon appetito! 💚🤍❤️\n'
+    || E'La Famiglia Falcone';
   v_ad := E'🍕 Pizzeria Falcone is terug!\n\n'
     || E'De pizzeria is weer geopend en de familie Falcone staat te popelen om jullie te verwelkomen!\n\n'
     || E'De zaak zelf gaat pas vanavond open, maar niet getreurd: onze vending machine staat al klaar! Zo kan je nu al onze nieuwe gerechten proeven.\n\n'
@@ -26,6 +33,8 @@ begin
     || 'Typ in-game **/ad2** en plak daarna een van de verhalen hieronder.' || E'\n\n'
     || E'🆕 **Nieuw: we staan ook op Blokkenpark**\n'
     || '```' || E'\n' || v_bp || E'\n' || '```' || E'\n'
+    || E'🔒 **De zaak is dicht, de vending staat open**\n'
+    || '```' || E'\n' || v_dicht || E'\n' || '```' || E'\n'
     || E'🇮🇹 **De zaak is terug** (de eerste week)\n'
     || '```' || E'\n' || v_ad || E'\n' || '```' || E'\n'
     || E'**2️⃣ Op Discord**\n'
