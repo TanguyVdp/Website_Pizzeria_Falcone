@@ -20,7 +20,7 @@
         ${C.pageHead({
           eyebrow: 'Beheer',
           title: 'Prioriteiten &amp; <em>voorraad</em>',
-          sub: 'Bepaal wat het team eerst moet maken. Medewerkers zien deze volgorde op hun overzicht en bij het invoeren.'
+          sub: 'Bepaal wat het team eerst moet maken of leveren. Medewerkers zien deze volgorde op hun overzicht en bij het invoeren.'
         })}
 
         ${linked ? '' : dcCard}
@@ -42,6 +42,14 @@
                 <div class="row"><span class="feed-ic t-${p.tone === 'ink' ? 'muted' : p.tone}">${I(p.icon, 15)}</span><div class="grow"><div class="cell-title">${p.label}</div><div class="cell-sub">${p.hint}</div></div><span class="strong num" style="font-size:18px">${counts[p.id]}</span></div>`).join('')}
             </div>
             ${low.length ? `<div class="card-foot" style="color:var(--red-dark)">${I('alert', 14)}<span class="grow">Bijna op: ${low.map(p => U.esc(p.name)).join(', ')}</span></div>` : ''}
+          </div>
+        </div>
+
+        <div class="card mt">
+          ${C.cardHead('Leveringen', 'Eén status voor alle leveringen in de stad. Iedereen ziet ze op het overzicht tussen de producten.', '', 'truck')}
+          <div class="card-pad lev-prio" style="padding-top:0">
+            <div class="prio-pick">${App.PRIORITIES.map(x => { const v = L.levPrio(x.id); return `<button class="t-${v.tone} ${L.deliveryPrio() === x.id ? 'on' : ''}" data-lev-prio="${x.id}" title="${v.hint}">${I(v.icon, 12)}${v.label}</button>`; }).join('')}</div>
+            <span class="cell-sub">${L.levPrio().hint}${L.deliveryPrio() === 'stop' ? '. Niemand kan nu een levering invullen.' : ''}</span>
           </div>
         </div>
 
@@ -77,6 +85,10 @@
         if (b && !b.classList.contains('on')) {
           const p = L.product(b.dataset.id);
           App.run(() => store.setPriority(b.dataset.id, b.dataset.prio), `**${p.name}** staat nu op ${L.prio(b.dataset.prio).label}`);
+        }
+        const lp = e.target.closest('[data-lev-prio]');
+        if (lp && !lp.classList.contains('on')) {
+          App.run(() => store.setDeliveryPriority(lp.dataset.levPrio), `De **leveringen** staan nu op ${L.levPrio(lp.dataset.levPrio).label}`);
         }
         const a = e.target.closest('[data-ann]');
         if (a) {

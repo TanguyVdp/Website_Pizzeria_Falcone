@@ -139,6 +139,10 @@
   L.LOW_STOCK = 10;
   L.stockTone = p => p.stock <= 0 ? 'red' : p.stock < L.LOW_STOCK ? 'gold' : 'green';
 
+  // status van de leveringen (één voor allemaal): id, en de info met de eigen woorden uit App.LEVERING.PRIO
+  L.deliveryPrio = () => db().settings.deliveryPriority || 'normaal';
+  L.levPrio = (id = L.deliveryPrio()) => ({ ...L.prio(id), ...(App.LEVERING.PRIO[id] || {}) });
+
   // wat moet er gemaakt worden: prioriteit eerst, dan laagste voorraad
   L.todo = () => db().products
     .filter(p => p.active && p.priority !== 'stop')

@@ -108,6 +108,7 @@ alter table settings add column if not exists discord_guild_id text check (disco
 alter table settings add column if not exists week_goal int not null default 400 check (week_goal between 0 and 100000);   -- stuks per persoon per week, 0 = geen
 alter table settings add column if not exists week_deliveries int not null default 10 check (week_deliveries between 0 and 1000);   -- leveringen per persoon per week, 0 = geen
 alter table settings add column if not exists delivery_pay numeric(12,2) not null default 100 check (delivery_pay between 0 and 1000000);   -- leveringen: uitbetaling per verkocht product
+alter table settings add column if not exists delivery_priority text not null default 'normaal' check (delivery_priority in ('urgent', 'hoog', 'normaal', 'laag', 'stop'));   -- status van alle leveringen samen, stop = niet leveren
 alter table settings add column if not exists rules    text check (char_length(rules) <= 8000);   -- huisregels (leeg = standaardtekst van de site)
 alter table settings add column if not exists rules_ts timestamptz;
 alter table settings add column if not exists rules_by uuid references members(id) on delete set null;
@@ -1608,6 +1609,7 @@ declare
   v_note text := left(trim(coalesce(p_note, '')), 200); v_items jsonb; v_id uuid;
 begin
   if p_qty is null or p_qty < 1 or p_qty > 500 then raise exception 'ONGELDIG_AANTAL'; end if;
+  if (select delivery_priority from settings where id) = 'stop' then raise exception 'NIET_LEVEREN'; end if;
   select * into v_p from products where id = p_product and active for update;
   if v_p.id is null then raise exception 'NIET_GEVONDEN'; end if;
   v_items := jsonb_build_array(jsonb_build_object('productId', v_p.id, 'name', v_p.name, 'qty', p_qty, 'pay', v_pay));
@@ -1660,6 +1662,19 @@ begin
   update products set priority = p_prio where id = v_p.id;
   perform _log('prioriteit', v_me.id, '**' || v_me.name || '** zette **' || v_p.name || '** op **' || _prio_label(p_prio) || '**',
                jsonb_build_object('productId', v_p.id, 'prio', p_prio));
+end $$;
+
+-- status van alle leveringen samen (stop = niemand kan een levering invullen)
+create or replace function fn_set_delivery_priority(p_prio text) returns void
+language plpgsql security definer set search_path = public, auth as $$
+declare v_me members := _need('beheer');
+begin
+  if p_prio is null or p_prio not in ('urgent', 'hoog', 'normaal', 'laag', 'stop') then raise exception 'ONGELDIGE_INSTELLING'; end if;
+  update settings set delivery_priority = p_prio where id and delivery_priority <> p_prio;
+  if not found then return; end if;
+  perform _log('prioriteit', v_me.id, '**' || v_me.name || '** zette de **leveringen** op **'
+                 || case when p_prio = 'stop' then 'Niet leveren' else _prio_label(p_prio) end || '**',
+               jsonb_build_object('delivery', true, 'prio', p_prio));
 end $$;
 
 -- null = niet wijzigen

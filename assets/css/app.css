@@ -293,6 +293,7 @@ select.input { padding-right: 32px; appearance: none; background-image: url("dat
 /* prioriteitsknoppen (beheer) */
 .prio-pick { display: inline-flex; gap: 4px; flex-wrap: wrap; }
 .prio-pick button { height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: #fff; font-size: 12px; font-weight: 650; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; transition: all .12s; }
+.lev-prio { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .prio-pick button:hover { border-color: var(--tone); color: var(--tone); }
 .prio-pick button.on { background: var(--tone); border-color: var(--tone); color: #fff; box-shadow: 0 6px 14px -8px var(--tone); }
 .prio-pick button.t-ink.on { background: #3A2820; border-color: #3A2820; }

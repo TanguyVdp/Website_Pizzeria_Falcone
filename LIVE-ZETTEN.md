@@ -126,3 +126,5 @@ De bot staat in de ledenlijst als *offline*. Dat is normaal: hij post enkel beri
   `supabase/update-gastvrijheid.sql` (na `update-leveringen.sql`). Het kanaal wordt meteen gekoppeld. De lijst met producten past de bot zelf aan als de menukaart verandert.
 - **Weekdoel met leveringen** (400 stuks **en** 10 leveringen per week): draai één keer `supabase/update-weekdoel-leveringen.sql` (na `update-gastvrijheid.sql`).
   Het aantal leveringen pas je aan bij **Instellingen**.
+- **Status voor leveringen** (Urgent, Hoog, Normaal, Laag, Niet leveren): draai één keer `supabase/update-leveringen-status.sql` (na `update-weekdoel-leveringen.sql`).
+  Je kiest de status bij **Prioriteiten & voorraad**.

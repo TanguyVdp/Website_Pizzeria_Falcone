@@ -27,7 +27,7 @@
   };
   const t = v => (v ? Date.parse(v) : null);
   const num = v => (v == null ? 0 : Number(v));
-  let hasWeekGoal = true, hasRules = true, hasDelivery = true, hasWeekLev = true;
+  let hasWeekGoal = true, hasRules = true, hasDelivery = true, hasWeekLev = true, hasLevPrio = true;
 
   // status: 'anon' (niet ingelogd) | 'setup' (nog niemand in de lijst) | 'unlinked' | 'inactive' | 'member'
   const auth = { status: 'anon', discordId: null, memberId: null, discordName: null };
@@ -116,10 +116,12 @@
       hasRules = !data || 'rules' in data;
       hasDelivery = !data || 'delivery_pay' in data;
       hasWeekLev = !data || 'week_deliveries' in data;
+      hasLevPrio = !data || 'delivery_priority' in data;
       db.settings = {
         name: s.name || 'Pizzeria Falcone', tagline: s.tagline || '',
         undoMinutes: s.undo_minutes == null ? 15 : s.undo_minutes,
         weekGoal: s.week_goal == null ? App.RULES.WEEK_GOAL : s.week_goal,
+        deliveryPriority: s.delivery_priority || 'normaal',
         deliveryPay: s.delivery_pay == null ? App.LEVERING.PAY : num(s.delivery_pay),
         weekDeliveries: s.week_deliveries == null ? App.RULES.WEEK_DELIVERIES : s.week_deliveries,
         rules: s.rules || null, rulesTs: t(s.rules_ts), rulesBy: s.rules_by || null,
@@ -140,6 +142,7 @@
     fn_delete_entry: ['entries', 'products', 'logs', 'ingredients'],
     fn_log_delivery: ['entries', 'products', 'logs'],
     fn_set_priority: ['products', 'logs'],
+    fn_set_delivery_priority: ['settings', 'logs'],
     fn_set_stock: ['products', 'logs'],
     fn_set_announcement: ['settings', 'logs'],
     fn_save_product: ['products', 'logs'],
@@ -281,6 +284,11 @@
 
     /* --- prioriteiten & voorraad --- */
     setPriority: (productId, prio) => act('fn_set_priority', { p_product: productId, p_prio: prio }),
+    // status van alle leveringen samen (kolom ontbreekt → update-leveringen-status.sql nog niet gedraaid)
+    async setDeliveryPriority(prio) {
+      if (!hasLevPrio) throw new Error('DB_VEROUDERD');
+      return act('fn_set_delivery_priority', { p_prio: prio });
+    },
     setStock(productId, { stock, target }) {
       const n = v => (v === undefined || v === '' ? null : Number(v));
       const s = n(stock), tg = n(target);

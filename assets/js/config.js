@@ -70,7 +70,15 @@ App.ROLES = [
 App.LEVERING = {
   PAY: 100,            // uitbetaling per verkocht product (aan te passen in Instellingen)
   TAKE: 100,           // zoveel stuks neem je best mee voor je start (anders geen marker naar de NPC)
-  VIDEO: 'assets/video/levering-tutorial.mp4'
+  VIDEO: 'assets/video/levering-tutorial.mp4',
+  // leveringen hebben één status voor allemaal (Beheer → Prioriteiten): zelfde niveaus als App.PRIORITIES, met eigen woorden
+  PRIO: {
+    urgent:  { hint: 'Eerst leveren' },
+    hoog:    { hint: 'Graag vandaag leveren' },
+    normaal: { hint: 'Gewoon leveren' },
+    laag:    { hint: 'Mag, maar hoeft niet' },
+    stop:    { hint: 'Even geen leveringen', label: 'Niet leveren' }
+  }
 };
 
 App.LOG_TYPES = {
@@ -216,6 +224,7 @@ App.ERR = {
   NIET_GEVONDEN: 'Niet (meer) gevonden.',
   TE_LAAT: 'Je kan een invoer enkel kort na het registreren zelf verwijderen. Vraag het aan een manager.',
   NIET_MAKEN: 'Dit product staat op "Niet maken" en kan nu niet geregistreerd worden.',
+  NIET_LEVEREN: 'De leveringen staan op "Niet leveren" en kunnen nu niet geregistreerd worden.',
   ONGELDIGE_INSTELLING: 'Controleer de ingevulde waarden.',
   AL_UITBETAALD: 'Deze invoer is al uitbetaald en kan niet meer verwijderd worden.',
   NIETS_OPEN: 'Er staat niets open om uit te betalen.',

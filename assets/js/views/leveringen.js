@@ -49,6 +49,7 @@
     title: 'Leveringen',
     render({ me }) {
       const pay = L.deliveryPay();
+      const prio = L.levPrio(), stop = prio.id === 'stop';
       const wk = L.week(0);
       const mine = L.entries({ memberId: me.id, kind: 'levering' });
       const myWeek = L.sum(L.entries({ memberId: me.id, kind: 'levering', ...wk }));
@@ -63,8 +64,10 @@
         ${C.pageHead({
           eyebrow: 'Keuken',
           title: '<em>Leveringen</em> in de stad',
-          sub: `Breng onze producten naar klanten in de stad. Voor elk product dat je verkoopt krijg je <b>${U.eur(pay)}</b> van de pizzeria, bovenop je productie.${L.weekDeliveries() ? ` Iedereen doet minstens <b>${L.weekDeliveries()} leveringen per week</b> (weekdoel).` : ''}`
+          sub: `Breng onze producten naar klanten in de stad. Voor elk product dat je verkoopt krijg je <b>${U.eur(pay)}</b> van de pizzeria, bovenop je productie.${L.weekDeliveries() ? ` Iedereen doet minstens <b>${L.weekDeliveries()} leveringen per week</b> (weekdoel).` : ''}`,
+          actions: `<span title="${prio.hint}">${C.badge(prio.label, prio.tone, prio.icon)}</span>`
         })}
+        ${stop ? `<div class="announce" style="margin-bottom:18px"><span class="a-ic">${I('ban', 18)}</span><div class="grow"><div class="a-title">Even geen leveringen</div><div class="a-text">De leiding zette de leveringen op "Niet leveren". Je kan nu niets invullen.</div></div></div>` : ''}
 
         <div class="lev-hero">
         <div class="lev-banner"><img src="assets/img/leveringen-banner.png" alt="Pizzeria Falcone · Leveringen"></div>
@@ -107,7 +110,7 @@
                 <strong id="lev-amount">${U.eur(q * pay)}</strong>
               </div>
               <div class="sum-body">
-                <button class="btn btn-primary btn-lg btn-block" ${q ? '' : 'disabled'} id="lev-submit">${I('check', 18)}Levering registreren</button>
+                <button class="btn btn-primary btn-lg btn-block" ${q && !stop ? '' : 'disabled'} id="lev-submit">${I('check', 18)}Levering registreren</button>
                 <div class="hint" style="text-align:center">De stuks gaan uit de voorraad van de zaak. Fout? Je kan het ${store.db.settings.undoMinutes} min lang zelf ongedaan maken.</div>
               </div>
             </form>
@@ -134,7 +137,7 @@
         const q = Math.max(0, Math.floor(Number(form.qty) || 0)), pay = L.deliveryPay();
         el.querySelector('#lev-q').textContent = `${U.num(q)} × ${U.eur(pay)}`;
         el.querySelector('#lev-amount').textContent = U.eur(q * pay);
-        el.querySelector('#lev-submit').disabled = !q;
+        el.querySelector('#lev-submit').disabled = !q || L.deliveryPrio() === 'stop';
       };
       f.addEventListener('input', e => { if (e.target.name) form[e.target.name] = e.target.value; paint(); });
       f.addEventListener('change', e => { if (e.target.name) form[e.target.name] = e.target.value; });

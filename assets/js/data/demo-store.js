@@ -220,6 +220,7 @@
         weekGoal: App.RULES.WEEK_GOAL,
         weekDeliveries: App.RULES.WEEK_DELIVERIES,
         deliveryPay: App.LEVERING.PAY,
+        deliveryPriority: 'normaal',
         announcement: {
           text: 'Er komt vanavond een groot event aan de pier — we hebben véél Margherita en Cappuccino nodig. Energy Vodka even niet maken tot nieuwe voorraad binnen is. Grazie mille!',
           ts: at(0, 12, 8), byId: 'm1'
@@ -362,6 +363,7 @@
       await latency();
       const q = int(qty, 1, App.RULES.MAX_QTY_PER_LINE);
       if (q == null) fail('ONGELDIG_AANTAL');
+      if (App.L.deliveryPrio() === 'stop') fail('NIET_LEVEREN');
       const p = product(productId);
       if (!p || !p.active) fail('NIET_GEVONDEN');
       const pay = App.L.deliveryPay();
@@ -406,6 +408,15 @@
       if (p.priority === prio) return;
       p.priority = prio;
       log('prioriteit', `**${m.name}** zette **${p.name}** op **${App.L.prio(prio).label}**`, { productId, prio });
+      emit();
+    },
+    // status van alle leveringen samen
+    async setDeliveryPriority(prio) {
+      const m = need('beheer');
+      if (!App.PRIORITIES.some(x => x.id === prio)) fail('ONGELDIGE_INSTELLING');
+      if (App.L.deliveryPrio() === prio) return;
+      db.settings.deliveryPriority = prio;
+      log('prioriteit', `**${m.name}** zette de **leveringen** op **${App.L.levPrio(prio).label}**`, { delivery: true, prio });
       emit();
     },
     async setStock(productId, { stock, target }) {

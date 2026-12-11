@@ -22,7 +22,7 @@ Rollen: enkel eigenaar, mede-eigenaar, manager en kok (leverancier/shopmedewerke
 - `assets/js/config.js` — alle bedrijfsregels: categorieën, prioriteiten, rollen + rechten, logtypes (+ Discord-kanaal), foutmeldingen.
 - `core/util.js` (`App.U`), `core/icons.js` (`App.icon`), `core/logic.js` (`App.L`, enkel lezen/rekenen op `App.store.db`).
 - `App.store` — de enige plek die schrijft. Beide stores hebben **exact dezelfde methodes**: init (async in supabase),
-  subscribe, me, can, member, product, login, loginDiscord, logout, logProduction, logDelivery, deleteEntry, setPriority, setStock,
+  subscribe, me, can, member, product, login, loginDiscord, logout, logProduction, logDelivery, deleteEntry, setPriority, setDeliveryPriority, setStock,
   setAnnouncement, saveProduct, setProductActive, deleteProduct, payout, payoutAll, saveMember, setMemberActive,
   saveSettings, testDiscord, addAbsence, reviewAbsence, deleteAbsence, addWarn, deleteWarn,
   saveIngredient, setIngredientStock, buyIngredients, deleteIngredient, saveRecipe, setMaintenance, exportJson (+ demo: resetDemo; supabase: auth, setupOwner, recheck).
@@ -92,10 +92,13 @@ Rollen: enkel eigenaar, mede-eigenaar, manager en kok (leverancier/shopmedewerke
   grafieken en `#overzicht` tellen enkel productie (`#weekdoel` telt ook het aantal leveringen) (`L.entries({ kind: 'productie' })`). Tutorial: `assets/video/levering-tutorial.mp4` + stills
   `assets/img/levering/*.jpg`. Discord: logtype `levering` → `#leveringen-logs` (leeg = `#productie-logs`), `#leveringen` = één uitlegbericht
   (`_leveringen_body()` / `_leveringen_sync()`). Live: `supabase/update-leveringen.sql`.
+  Status = één voor alle leveringen: `settings.deliveryPriority` (SQL `delivery_priority`), zelfde niveaus als de producten, woorden in `App.LEVERING.PRIO`
+  (`L.levPrio()`); zetten via `setDeliveryPriority(prio)` / `fn_set_delivery_priority` (recht `beheer`, pagina Prioriteiten). Staat op het overzicht tussen de
+  producten; `stop` ("Niet leveren") = `NIET_LEVEREN` bij het invullen. Live: `supabase/update-leveringen-status.sql`.
 - Huisregels: pagina `views/regels.js` (groep Team). Tekst = `settings.rules` (SQL `rules`, `rules_ts`, `rules_by`), leeg = `App.HOUSE_RULES.DEFAULT`.
   Opmaak: `## 1. Titel` = blok, `- ` = regel, `**vet**`. Enkel recht `instellingen` bewerkt (via `saveSettings({ rules })`).
   Discord `#regels` = één bericht met embeds (banner + één per blok) via `_regels_sync()` / `_regels_body()`; standaardtekst ook in SQL (`_rules_default`).
-- `settings` { name, tagline, undoMinutes, weekGoal (stuks/persoon/week, 0 = geen; SQL `week_goal`), weekDeliveries (SQL `week_deliveries`), deliveryPay, announcement,
+- `settings` { name, tagline, undoMinutes, weekGoal (stuks/persoon/week, 0 = geen; SQL `week_goal`), weekDeliveries (SQL `week_deliveries`), deliveryPay, deliveryPriority, announcement,
   discord: { bot: bool, botId, channels: { kanaal: kanaal-ID | '' }, status: { kanaal: { code, error, ts } },
   guildId, roles: { 'warn-1': rol-ID | '' }, roleStatus: { rol: { code, error, ts } } } }
   (live gevuld door `fn_discord_status`; `status` = antwoord van Discord op het laatste bericht, uit `net._http_response`).
