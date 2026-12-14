@@ -17,8 +17,8 @@
   App.NAV = [
     { group: 'Keuken', items: [
       { id: 'overzicht', label: 'Overzicht', icon: 'home', tab: 'Overzicht' },
-      { id: 'invoeren', label: 'Productie invoeren', icon: 'plus', tab: 'Invoeren' },
-      { id: 'leveringen', label: 'Leveringen', icon: 'truck' },
+      { id: 'invoeren', label: 'Productie invoeren', icon: 'plus', tab: 'Invoeren', perm: 'maken' },
+      { id: 'leveringen', label: 'Leveringen', icon: 'truck', perm: 'leveren' },
       { id: 'mijn', label: 'Mijn productie', icon: 'chart', tab: 'Mijn' },
       { id: 'menukaart', label: 'Menukaart', icon: 'book' }
     ] },
@@ -90,7 +90,8 @@
       <div class="tb-right">
         ${store.mode === 'demo' ? `<span class="pill t-gold demo-pill" title="Alle data staat lokaal in je browser">${I('eye', 13)}Preview · demodata</span>` : ''}
         <span class="tb-date">${U.longDate(Date.now())}</span>
-        ${nav && nav.id === 'invoeren' ? '' : `<a class="btn btn-primary btn-sm" href="#/invoeren">${I('plus', 15)}<span>Invoeren</span></a>`}
+        ${store.can('maken') ? (nav && nav.id === 'invoeren' ? '' : `<a class="btn btn-primary btn-sm" href="#/invoeren">${I('plus', 15)}<span>Invoeren</span></a>`)
+          : store.can('leveren') && !(nav && nav.id === 'leveringen') ? `<a class="btn btn-primary btn-sm" href="#/leveringen">${I('truck', 15)}<span>Levering</span></a>` : ''}
       </div>`;
   }
 

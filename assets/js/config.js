@@ -58,11 +58,17 @@ App.PRIORITIES = [
 //  personeel   = mensen toevoegen / rollen wijzigen
 //  instellingen= algemene instellingen + Discord
 // emoji + plural = koppen in de Discord-ledenlijst (⚠️ zelfde in schema.sql: _role_emoji / _role_plural)
+//  maken       = productie invoeren · leveren = leveringen invullen
+// goals = welk weekdoel geldt: 'maken' = weekGoal stuks, 'leveren' = weekDeliveries leveringen (⚠️ zelfde in schema.sql: _goals)
+// Volgorde = rang, hoogste eerst (ledenlijst, personeel).
 App.ROLES = [
-  { id: 'eigenaar',   label: 'Eigenaar', plural: 'Eigenaars', emoji: '👑',    icon: 'crown',  tone: 'gold',  perms: ['beheer', 'personeel', 'instellingen'] },
-  { id: 'mede-eigenaar', label: 'Mede-eigenaar', plural: 'Mede-eigenaars', emoji: '🤝', icon: 'crown', tone: 'gold', perms: ['beheer', 'personeel', 'instellingen'] },
-  { id: 'manager',    label: 'Manager', plural: 'Managers', emoji: '📋',     icon: 'star',   tone: 'red',   perms: ['beheer', 'personeel'] },
-  { id: 'kok',        label: 'Kok', plural: 'Koks', emoji: '👨‍🍳',         icon: 'chef',   tone: 'green', perms: [] }
+  { id: 'eigenaar',   label: 'Eigenaar', plural: 'Eigenaars', emoji: '👑',    icon: 'crown',  tone: 'gold',  perms: ['beheer', 'personeel', 'instellingen', 'maken', 'leveren'], goals: ['maken', 'leveren'] },
+  { id: 'mede-eigenaar', label: 'Mede-eigenaar', plural: 'Mede-eigenaars', emoji: '🤝', icon: 'crown', tone: 'gold', perms: ['beheer', 'personeel', 'instellingen', 'maken', 'leveren'], goals: ['maken', 'leveren'] },
+  { id: 'sr-manager', label: 'Sr. Manager', plural: 'Sr. Managers', emoji: '🎖️', icon: 'star', tone: 'gold', perms: ['beheer', 'personeel', 'instellingen', 'maken', 'leveren'], goals: ['maken', 'leveren'] },
+  { id: 'manager',    label: 'Manager', plural: 'Managers', emoji: '📋',     icon: 'star',   tone: 'red',   perms: ['beheer', 'personeel', 'maken', 'leveren'], goals: ['maken', 'leveren'] },
+  { id: 'sr-kok',     label: 'Sr. Kok', plural: 'Sr. Koks', emoji: '🔥',     icon: 'chef',   tone: 'green', perms: ['maken', 'leveren'], goals: ['maken'] },
+  { id: 'kok',        label: 'Kok', plural: 'Koks', emoji: '👨‍🍳',         icon: 'chef',   tone: 'green', perms: ['maken'], goals: ['maken'] },
+  { id: 'bezorger',   label: 'Bezorger', plural: 'Bezorgers', emoji: '🚚',  icon: 'truck',  tone: 'blurple', perms: ['leveren'], goals: ['leveren'] }
 ];
 
 // Soorten logregels. Deze worden later 1-op-1 door de Discord-bot gepost (zie CLAUDE.md).
@@ -146,7 +152,7 @@ App.HOUSE_RULES = { MAX: 8000, DEFAULT: `## 1. Gedrag
 - Alles wat je maakt, voer je meteen en eerlijk in op het portaal.
 - Valse of opgeblazen invoer betekent ontslag, en je openstaande uitbetaling vervalt.
 - Volg de prioriteiten: **Urgent** eerst, **Niet maken** maak je niet.
-- Het weekdoel is **400 stuks** en **10 leveringen**. Een keer niet halen is geen probleem, structureel niet halen betekent een gesprek.
+- Het weekdoel: **400 stuks** voor koks, **10 leveringen** voor bezorgers en allebei voor de leiding. Een keer niet halen is geen probleem, structureel niet halen betekent een gesprek.
 
 ## 6. Geld & kassa
 - Alles loopt via de kassa. Je rekent de prijzen van de menukaart en geeft geen eigen kortingen zonder toestemming van de leiding.

@@ -6,7 +6,8 @@
   function memberModal(m) {
     const isNew = !m;
     m = m || { name: '', discordId: '', role: 'kok', note: '' };
-    const roles = App.ROLES.filter(r => r.id !== 'eigenaar' || store.can('instellingen'));
+    // eigenaar en rollen met instellingen-recht (Sr. Manager, mede-eigenaar) geeft enkel wie dat recht zelf heeft
+    const roles = App.ROLES.filter(r => !r.perms.includes('instellingen') || store.can('instellingen'));
     C.modal({
       title: isNew ? 'Persoon toevoegen' : `${U.esc(m.name)} bewerken`,
       sub: isNew ? 'Met een Discord-ID kan deze persoon meteen inloggen. Zonder ID staat hij al in de lijst en vul je het later aan.' : '',
@@ -50,7 +51,7 @@
           <td class="r money">${open.amount ? U.eur(open.amount) : '<span class="muted">—</span>'}</td>
           <td><div class="cell-actions">
             ${L.canWarn(m) ? `<button class="btn btn-sm btn-icon btn-ghost" data-warn="${m.id}" title="Warn geven">${I('alert', 14)}</button>` : ''}
-            ${(!owner || store.can('instellingen')) ? `<button class="btn btn-sm btn-icon" data-edit="${m.id}" title="Bewerken">${I('pencil', 14)}</button>` : ''}
+            ${(!L.role(m.role).perms.includes('instellingen') || store.can('instellingen')) ? `<button class="btn btn-sm btn-icon" data-edit="${m.id}" title="Bewerken">${I('pencil', 14)}</button>` : ''}
             ${owner ? '' : m.active
               ? `<button class="btn btn-sm btn-icon btn-danger" data-off="${m.id}" title="Op inactief zetten">${I('power', 14)}</button>`
               : `<button class="btn btn-sm" data-on="${m.id}">${I('refresh', 13)}Heractiveren</button>`}

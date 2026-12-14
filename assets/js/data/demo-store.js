@@ -333,7 +333,7 @@
 
     /* --- productie --- */
     async logProduction(items, note) {
-      const m = need();
+      const m = need('maken');
       await latency();
       const clean = [];
       for (const it of items || []) {
@@ -359,7 +359,7 @@
 
     // levering: één product, zoveel stuks verkocht aan een NPC. Uitbetaling = instelling deliveryPay per stuk, de stuks gaan uit de voorraad.
     async logDelivery(productId, qty, note) {
-      const m = need();
+      const m = need('leveren');
       await latency();
       const q = int(qty, 1, App.RULES.MAX_QTY_PER_LINE);
       if (q == null) fail('ONGELDIG_AANTAL');
@@ -529,6 +529,8 @@
       const role = App.ROLES.some(r => r.id === data.role) ? data.role : 'kok';
       // alleen wie instellingen-recht heeft (eigenaar) mag iemand eigenaar maken
       if (role === 'eigenaar' && !can('instellingen', m)) fail('GEEN_RECHT');
+      // rollen met instellingen-recht (Sr. Manager en hoger) geeft enkel wie dat recht zelf heeft
+      if (App.L.role(role).perms.includes('instellingen') && !can('instellingen', m)) fail('GEEN_RECHT');
       const note = String(data.note || '').trim().slice(0, 140);
 
       if (data.id) {
@@ -536,6 +538,7 @@
         if (!t) fail('NIET_GEVONDEN');
         if (t.role === 'eigenaar' && role !== 'eigenaar' && db.members.filter(x => x.role === 'eigenaar' && x.active).length <= 1) fail('EIGENAAR');
         if (t.role === 'eigenaar' && !can('instellingen', m)) fail('EIGENAAR');
+        if (App.L.role(t.role).perms.includes('instellingen') && !can('instellingen', m)) fail('GEEN_RECHT');
         const changes = [];
         if (t.role !== role) changes.push(`rol ${App.L.role(t.role).label} → ${App.L.role(role).label}`);
         if (t.name !== name) changes.push(`naam → ${name}`);

@@ -11,10 +11,11 @@
       const myWeek = L.sum(L.entries({ memberId: me.id, ...wk, kind: 'productie' }));
       const myOpen = L.open(me.id);
       const teamToday = L.sum(L.entries({ ...td, kind: 'productie' }));
-      const todo = L.todo();
+      const canMake = store.can('maken'), canLev = store.can('leveren');
+      const todo = canMake ? L.todo() : [];
       const urgent = todo.filter(p => p.priority === 'urgent');
       // leveringen staan tussen de producten, volgens hun eigen status (bij gelijke status eerst)
-      const lp = L.deliveryPrio(), levOn = lp !== 'stop', levRank = L.prioRank(lp);
+      const lp = L.deliveryPrio(), levOn = canLev && lp !== 'stop', levRank = L.prioRank(lp);
       const levFirst = levOn && (!todo.length || levRank <= L.prioRank(todo[0].priority));
       const plan = todo.slice(0, levOn ? 5 : 6);
       if (levOn) { const at = plan.findIndex(p => L.prioRank(p.priority) >= levRank); plan.splice(at < 0 ? plan.length : at, 0, null); }   // null = de leveringen
@@ -41,8 +42,8 @@
       const feed = db.logs.filter(l => ['productie', 'uitbetaling', 'prioriteit'].includes(l.type)).slice(0, 7);
       const ann = db.settings.announcement;
       const lastPay = L.payouts(me.id)[0];
-      const goal = L.weekGoal(), goalPct = goal ? Math.min(100, Math.round(myWeek.qty / goal * 100)) : 0;
       const wp = L.weekProgress(me.id, wk);
+      const goal = wp.goal, goalPct = goal ? Math.min(100, Math.round(myWeek.qty / goal * 100)) : 0;
       const weeks = L.weekly(8);
       const best = weeks.reduce((a, w) => (w.qty > a.qty ? w : a), weeks[0]);
       const past = weeks.slice(0, -1).filter(w => w.qty);   // gemiddelde van de vorige weken waarin er gewerkt werd
@@ -56,10 +57,11 @@
       }).sort((a, b) => b.per[3] - a.per[3] || b.total - a.total);
 
       const heroLine = levOn && (lp === 'urgent' || !todo.length)
-        ? `${lp === 'urgent' ? 'De <b>leveringen</b> staan op urgent' : 'Er moet nu niets gemaakt worden, maar leveren kan wel'}: breng onze producten naar de klanten en krijg <b>${U.eur(L.deliveryPay())}</b> per verkocht product.${urgent.length ? ` Ook op urgent: ${urgent.map(p => U.esc(p.name)).join(' & ')}.` : ''}`
+        ? `${lp === 'urgent' ? 'De <b>leveringen</b> staan op urgent' : canMake ? 'Er moet nu niets gemaakt worden, maar leveren kan wel' : 'Tijd om te leveren'}: breng onze producten naar de klanten en krijg <b>${U.eur(L.deliveryPay())}</b> per verkocht product.${urgent.length ? ` Ook op urgent: ${urgent.map(p => U.esc(p.name)).join(' & ')}.` : ''}`
         : urgent.length
         ? `Er ${urgent.length === 1 ? 'staat' : 'staan'} <b>${urgent.length} ${U.plural(urgent.length, 'product', 'producten')}</b> op urgent: ${urgent.map(p => U.esc(p.name)).join(' & ')}. Daar begin je best mee.`
-        : todo.length ? 'Alles ligt op schema. Kijk hieronder wat er nog bijgemaakt mag worden.' : 'Er staat nu niets op de planning.';
+        : todo.length ? 'Alles ligt op schema. Kijk hieronder wat er nog bijgemaakt mag worden.'
+        : canLev && !canMake && lp === 'stop' ? 'De leveringen staan even op "Niet leveren". Hou het overzicht in de gaten.' : 'Er staat nu niets op de planning.';
 
       return `
         <section class="hero">
@@ -68,7 +70,7 @@
             <h2>${U.greeting()}, <em>${U.esc(L.firstName(me))}</em></h2>
             <p>${heroLine}</p>
             <div class="hero-actions">
-              ${levFirst ? `<a class="btn btn-cream" href="#/leveringen">${I('truck', 16)}Leveringen</a>` : `<a class="btn btn-cream" href="#/invoeren">${I('plus', 16)}Productie invoeren</a>`}
+              ${levFirst || !canMake ? (canLev ? `<a class="btn btn-cream" href="#/leveringen">${I('truck', 16)}Leveringen</a>` : '') : `<a class="btn btn-cream" href="#/invoeren">${I('plus', 16)}Productie invoeren</a>`}
               <a class="btn btn-outline-light" href="#/mijn">${I('chart', 16)}Mijn productie</a>
             </div>
           </div>
@@ -105,7 +107,7 @@
 
         <div class="grid g-main mt">
           <div class="card">
-            ${C.cardHead('Wat moet er gebeuren?', 'Volgorde volgens de prioriteiten van de zaak', `<a class="btn btn-sm" href="#/invoeren">Alles bekijken ${I('arrowRight', 14)}</a>`, 'flag')}
+            ${C.cardHead('Wat moet er gebeuren?', 'Volgorde volgens de prioriteiten van de zaak', `<a class="btn btn-sm" href="#/${canMake ? 'invoeren' : 'leveringen'}">Alles bekijken ${I('arrowRight', 14)}</a>`, 'flag')}
             <div class="rows">
               ${plan.map(p => !p ? `
                 <div class="row" data-lev-row>
@@ -126,7 +128,7 @@
                   <a class="btn btn-sm ${p.priority === 'urgent' ? 'btn-primary' : ''}" href="#/invoeren?p=${p.id}">${I('plus', 14)}Maken</a>
                 </div>`).join('') || C.empty('check', 'Niets te doen', 'Er staat momenteel niets op de planning.')}
             </div>
-            ${levOn && !todo.length ? `<div class="card-foot">${I('info', 14)}<span class="grow">Er moeten nu geen producten gemaakt worden. Focus op de leveringen.</span></div>` : ''}
+            ${levOn && canMake && !todo.length ? `<div class="card-foot">${I('info', 14)}<span class="grow">Er moeten nu geen producten gemaakt worden. Focus op de leveringen.</span></div>` : ''}
           </div>
 
           <div class="card">

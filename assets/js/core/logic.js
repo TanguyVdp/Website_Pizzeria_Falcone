@@ -7,7 +7,7 @@
 
   L.prio = id => App.PRIORITIES.find(p => p.id === id) || App.PRIORITIES[2];
   L.prioRank = id => { const i = App.PRIORITIES.findIndex(p => p.id === id); return i < 0 ? 2 : i; };
-  L.role = id => App.ROLES.find(r => r.id === id) || App.ROLES[App.ROLES.length - 1];
+  L.role = id => App.ROLES.find(r => r.id === id) || App.ROLES.find(r => r.id === 'kok');
   L.roleRank = id => App.ROLES.findIndex(r => r.id === id);
   L.cat = id => App.CATEGORIES.find(c => c.id === id) || App.CATEGORIES[0];
   L.member = id => db().members.find(m => m.id === id);
@@ -92,7 +92,9 @@
   L.weekProgress = (memberId, range = L.week(0)) => {
     const made = L.sum(L.entries({ memberId, ...range, kind: 'productie' })).qty;
     const lev = L.entries({ memberId, ...range, kind: 'levering' }).length;
-    const goal = L.weekGoal(), levGoal = L.weekDeliveries(), any = goal > 0 || levGoal > 0;
+    // welk doel geldt hangt af van de rol: kok = stuks, bezorger = leveringen, leiding = allebei
+    const goals = L.role((L.member(memberId) || {}).role).goals || [];
+    const goal = goals.includes('maken') ? L.weekGoal() : 0, levGoal = goals.includes('leveren') ? L.weekDeliveries() : 0, any = goal > 0 || levGoal > 0;
     return { made, lev, goal, levGoal, any, done: any && made >= goal && lev >= levGoal };
   };
   // leveringen: uitbetaling per verkocht product (instelling, standaard App.LEVERING.PAY)

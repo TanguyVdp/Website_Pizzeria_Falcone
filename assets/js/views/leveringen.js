@@ -53,7 +53,7 @@
       const wk = L.week(0);
       const mine = L.entries({ memberId: me.id, kind: 'levering' });
       const myWeek = L.sum(L.entries({ memberId: me.id, kind: 'levering', ...wk }));
-      const levGoal = L.weekDeliveries(), levOk = myWeek.count >= levGoal;
+      const levGoal = L.weekProgress(me.id, wk).levGoal, levOk = myWeek.count >= levGoal;
       const team = L.sum(L.entries({ kind: 'levering', ...wk }));
       const beheer = store.can('beheer');
       const list = beheer ? L.entries({ kind: 'levering' }) : mine;
@@ -64,7 +64,7 @@
         ${C.pageHead({
           eyebrow: 'Keuken',
           title: '<em>Leveringen</em> in de stad',
-          sub: `Breng onze producten naar klanten in de stad. Voor elk product dat je verkoopt krijg je <b>${U.eur(pay)}</b> van de pizzeria, bovenop je productie.${L.weekDeliveries() ? ` Iedereen doet minstens <b>${L.weekDeliveries()} leveringen per week</b> (weekdoel).` : ''}`,
+          sub: `Breng onze producten naar klanten in de stad. Voor elk product dat je verkoopt krijg je <b>${U.eur(pay)}</b> van de pizzeria, bovenop je productie.${levGoal ? ` Jouw weekdoel: minstens <b>${levGoal} leveringen per week</b>.` : ''}`,
           actions: `<span title="${prio.hint}">${C.badge(prio.label, prio.tone, prio.icon)}</span>`
         })}
         ${stop ? `<div class="announce" style="margin-bottom:18px"><span class="a-ic">${I('ban', 18)}</span><div class="grow"><div class="a-title">Even geen leveringen</div><div class="a-text">De leiding zette de leveringen op "Niet leveren". Je kan nu niets invullen.</div></div></div>` : ''}

@@ -33,16 +33,16 @@ create table if not exists members (
   name       text not null check (char_length(name) between 2 and 40),
   discord_id text unique check (discord_id ~ '^\d{17,20}$'),   -- leeg = staat al in de lijst, kan nog niet inloggen
   role       text not null default 'kok'
-             check (role in ('eigenaar', 'mede-eigenaar', 'manager', 'kok')),
+             check (role in ('eigenaar', 'mede-eigenaar', 'sr-manager', 'manager', 'sr-kok', 'kok', 'bezorger')),
   active     boolean not null default true,
   note       text not null default '',
   joined_at  timestamptz not null default now()
 );
 alter table members alter column discord_id drop not null;
--- enkel nog eigenaar, mede-eigenaar, manager en kok. Wie leverancier of shopmedewerker was, wordt kok
-update members set role = 'kok' where role not in ('eigenaar', 'mede-eigenaar', 'manager', 'kok');
+-- rollen: eigenaar, mede-eigenaar, Sr. Manager, manager, Sr. Kok, kok en bezorger. Wie een oude rol had (leverancier, shopmedewerker), wordt kok
+update members set role = 'kok' where role not in ('eigenaar', 'mede-eigenaar', 'sr-manager', 'manager', 'sr-kok', 'kok', 'bezorger');
 alter table members drop constraint if exists members_role_check;
-alter table members add constraint members_role_check check (role in ('eigenaar', 'mede-eigenaar', 'manager', 'kok'));   -- oudere installaties: Discord-ID mag (voorlopig) leeg zijn
+alter table members add constraint members_role_check check (role in ('eigenaar', 'mede-eigenaar', 'sr-manager', 'manager', 'sr-kok', 'kok', 'bezorger'));   -- oudere installaties: Discord-ID mag (voorlopig) leeg zijn
 
 create table if not exists products (
   id          uuid primary key default gen_random_uuid(),
@@ -216,10 +216,21 @@ $$;
 create or replace function _perms(p_role text) returns text[]
 language sql immutable as $$
   select case p_role
-    when 'eigenaar'      then array['beheer', 'personeel', 'instellingen']
-    when 'mede-eigenaar' then array['beheer', 'personeel', 'instellingen']
-    when 'manager'       then array['beheer', 'personeel']
+    when 'eigenaar'      then array['beheer', 'personeel', 'instellingen', 'maken', 'leveren']
+    when 'mede-eigenaar' then array['beheer', 'personeel', 'instellingen', 'maken', 'leveren']
+    when 'sr-manager'    then array['beheer', 'personeel', 'instellingen', 'maken', 'leveren']
+    when 'manager'       then array['beheer', 'personeel', 'maken', 'leveren']
+    when 'sr-kok'        then array['maken', 'leveren']
+    when 'kok'           then array['maken']
+    when 'bezorger'      then array['leveren']
     else array[]::text[] end;
+$$;
+
+-- welk weekdoel geldt per rol: maken = week_goal stuks, leveren = week_deliveries leveringen (zelfde als App.ROLES goals)
+create or replace function _goals(p_role text) returns text[]
+language sql immutable as $$
+  select case when p_role in ('kok', 'sr-kok') then array['maken'] when p_role = 'bezorger' then array['leveren']
+              else array['maken', 'leveren'] end;
 $$;
 
 -- ingelogd lid ophalen, faalt met NIET_INGELOGD of GEEN_RECHT
@@ -317,8 +328,8 @@ $$;
 
 create or replace function _role_label(p text) returns text
 language sql immutable as $$
-  select case p when 'eigenaar' then 'Eigenaar' when 'mede-eigenaar' then 'Mede-eigenaar' when 'manager' then 'Manager'
-                when 'kok' then 'Kok' else p end;
+  select case p when 'eigenaar' then 'Eigenaar' when 'mede-eigenaar' then 'Mede-eigenaar' when 'sr-manager' then 'Sr. Manager'
+                when 'manager' then 'Manager' when 'sr-kok' then 'Sr. Kok' when 'kok' then 'Kok' when 'bezorger' then 'Bezorger' else p end;
 $$;
 
 create or replace function _cat_label(p text) returns text
@@ -332,14 +343,14 @@ language sql immutable as $$ select regexp_replace(trim(coalesce(p, '')), '\s+',
 
 create or replace function _role_emoji(p text) returns text
 language sql immutable as $$
-  select case p when 'eigenaar' then '👑' when 'mede-eigenaar' then '🤝' when 'manager' then '📋'
-                when 'kok' then '👨‍🍳' else '•' end;
+  select case p when 'eigenaar' then '👑' when 'mede-eigenaar' then '🤝' when 'sr-manager' then '🎖️' when 'manager' then '📋'
+                when 'sr-kok' then '🔥' when 'kok' then '👨‍🍳' when 'bezorger' then '🚚' else '•' end;
 $$;
 
 create or replace function _role_plural(p text) returns text
 language sql immutable as $$
-  select case p when 'eigenaar' then 'Eigenaars' when 'mede-eigenaar' then 'Mede-eigenaars' when 'manager' then 'Managers'
-                when 'kok' then 'Koks' else p end;
+  select case p when 'eigenaar' then 'Eigenaars' when 'mede-eigenaar' then 'Mede-eigenaars' when 'sr-manager' then 'Sr. Managers'
+                when 'manager' then 'Managers' when 'sr-kok' then 'Sr. Koks' when 'kok' then 'Koks' when 'bezorger' then 'Bezorgers' else p end;
 $$;
 
 create or replace function _reason_label(p text) returns text
@@ -465,7 +476,7 @@ language plpgsql stable security definer set search_path = public as $$
 declare v_today date := _today(); v text := '## 🍕 Pizzeria Falcone · Ledenlijst'; g record; r record; v_total int := 0; v_afw int := 0;
 begin
   for g in select role, count(*) as n from members where active group by role
-           order by array_position(array['eigenaar', 'mede-eigenaar', 'manager', 'kok'], role) loop
+           order by array_position(array['eigenaar', 'mede-eigenaar', 'sr-manager', 'manager', 'sr-kok', 'kok', 'bezorger'], role) loop
     v := v || E'\n\n**' || _role_emoji(g.role) || ' ' || case when g.n = 1 then _role_label(g.role) else _role_plural(g.role) end || '**';
     for r in select m.name, m.discord_id,
                     (select max(a.date_to) from absences a where a.member_id = m.id and a.status <> 'afgekeurd'
@@ -540,8 +551,9 @@ declare
   v text; r record; v_n int := 0; v_team int := (select count(*) from members where active);
 begin
   v := '## 🎯 Weekdoel · week ' || to_char(p_week, 'IW') || case when p_final then ' · afgesloten' else '' end
-    || E'\nDoel: ' || concat_ws(' + ', case when v_goal > 0 then '**' || v_goal || ' stuks**' end,
-                             case when v_lev > 0 then '**' || v_lev || ' leveringen**' end) || ' per persoon · ' || to_char(p_week, 'DD/MM') || ' t.e.m. ' || to_char(p_week + 6, 'DD/MM') || E'\n';
+    || E'\nDoel: ' || concat_ws(' · ', case when v_goal > 0 then 'koks **' || v_goal || ' stuks**' end,
+                             case when v_lev > 0 then 'bezorgers **' || v_lev || ' leveringen**' end,
+                             case when v_goal > 0 and v_lev > 0 then 'leiding allebei' end) || ' · ' || to_char(p_week, 'DD/MM') || ' t.e.m. ' || to_char(p_week + 6, 'DD/MM') || E'\n';
   for r in
     with per_entry as (
       select e.member_id, e.ts, e.kind, sum(coalesce((i ->> 'qty')::int, 0)) as q
@@ -555,7 +567,12 @@ begin
              sum(case when kind = 'levering' then 1 else 0 end) over (partition by member_id order by ts rows unbounded preceding) as lev
       from per_entry
     ), hit as (
-      select member_id, min(ts) filter (where tot >= v_goal and lev >= v_lev) as reached from cum group by member_id
+      -- het doel hangt af van de rol (_goals): kok = stuks, bezorger = leveringen, leiding = allebei
+      select c.member_id, min(c.ts) filter (where c.tot >= g.goal and c.lev >= g.lev) as reached
+      from cum c join (select id, case when 'maken' = any(_goals(role)) then coalesce(v_goal, 0) else 0 end as goal,
+                              case when 'leveren' = any(_goals(role)) then v_lev else 0 end as lev from members) g on g.id = c.member_id
+      where g.goal > 0 or g.lev > 0
+      group by c.member_id
     )
     select m.name, m.discord_id, h.reached from hit h join members m on m.id = h.member_id
     where h.reached is not null and m.active order by h.reached
@@ -834,7 +851,7 @@ language sql immutable as $$ select '## 1. Gedrag
 - Alles wat je maakt, voer je meteen en eerlijk in op het portaal.
 - Valse of opgeblazen invoer betekent ontslag, en je openstaande uitbetaling vervalt.
 - Volg de prioriteiten: **Urgent** eerst, **Niet maken** maak je niet.
-- Het weekdoel is **400 stuks** en **10 leveringen**. Een keer niet halen is geen probleem, structureel niet halen betekent een gesprek.
+- Het weekdoel: **400 stuks** voor koks, **10 leveringen** voor bezorgers en allebei voor de leiding. Een keer niet halen is geen probleem, structureel niet halen betekent een gesprek.
 
 ## 6. Geld & kassa
 - Alles loopt via de kassa. Je rekent de prijzen van de menukaart en geeft geen eigen kortingen zonder toestemming van de leiding.
@@ -946,8 +963,9 @@ begin
     || case when v_undo > 0 then ' Foutje? Je kan je invoer nog **' || v_undo || ' minuten** zelf verwijderen.' else '' end || E'\n\n'
     || E'**🚩 Wat moet er gemaakt worden?**\n' || 'Op het *Overzicht* zie je de prioriteiten. **Urgent** maak je eerst. Wat op **Niet maken** staat, kan je niet invoeren.' || E'\n\n'
     || E'**💶 Je geld**\n' || 'Bij *Mijn productie* zie je wat je gemaakt hebt en hoeveel er nog openstaat. Elke uitbetaling verschijnt in ' || v_pay || '.' || E'\n\n'
-    || case when v_goal > 0 or v_levg > 0 then E'**🎯 Weekdoel**\n' || 'Haal per week '
-         || concat_ws(' en ', case when v_goal > 0 then '**' || _num(v_goal) || ' stuks**' end, case when v_levg > 0 then '**' || v_levg || ' leveringen**' end)
+    || case when v_goal > 0 or v_levg > 0 then E'**🎯 Weekdoel**\n' || 'Per week: '
+         || concat_ws(', ', case when v_goal > 0 then 'koks **' || _num(v_goal) || ' stuks**' end, case when v_levg > 0 then 'bezorgers **' || v_levg || ' leveringen**' end,
+                      case when v_goal > 0 and v_levg > 0 then 'de leiding allebei' end)
          || '. Wie het haalt, komt in ' || v_week || '.' || E'\n\n' else '' end
     || E'**📅 Afwezig?**\n' || 'Meld het op voorhand via *Afwezigheid*. De leiding keurt het goed.' || E'\n\n'
     || E'**📜 Huisregels**\n' || 'Lees ze op het portaal of in ' || v_rules || '. Wie ze overtreedt, krijgt een warn.';
@@ -1025,16 +1043,18 @@ begin
     || E'**💸 Stap 3 · Uitbetaling**\n' || 'De leiding betaalt je openstaande bedrag uit. Elke uitbetaling verschijnt in ' || v_paych || '. '
     || 'Wat uitbetaald is, staat vast en kan niet meer verwijderd worden.' || E'\n\n'
     || case when v_goal > 0 or v_levg > 0 then
-         E'**🎯 Weekminimum**\n' || 'Iedereen ' || concat_ws(' en ',
-           case when v_goal > 0 then 'maakt minstens **' || _num(v_goal) || ' stuks**'
+         E'**🎯 Weekminimum**\n' || 'Per week (maandag t.e.m. zondag), volgens je rol:' || E'\n' || concat_ws(E'\n',
+           case when v_goal > 0 then '- 👨‍🍳 **Kok en Sr. Kok**: minstens **' || _num(v_goal) || ' stuks** maken'
              || case when v_min is not null and v_min = v_max then ' (goed voor **' || _eur(v_goal * v_min) || '**)' else '' end end,
-           case when v_levg > 0 then 'doet minstens **' || v_levg || ' leveringen**' end) || ' per week (maandag t.e.m. zondag). '
+           case when v_levg > 0 then '- 🚚 **Bezorger**: minstens **' || v_levg || ' leveringen**' end,
+           case when v_goal > 0 and v_levg > 0 then '- 📋 **Manager en hoger**: allebei' end) || E'\n'
          || 'Hoeveel je deze week al hebt, zie je op het portaal. Haal je het, dan kom je in ' || v_week || '. '
          || 'Een keer niet halen is geen probleem, structureel niet halen betekent een gesprek. Kan je een week niet? Meld het op voorhand bij *Afwezigheid*.' || E'\n\n'
        else '' end
     || E'**🚚 Leveringen**\n' || 'Verkoop je producten aan klanten in de stad, dan krijg je **' || _eur(v_levpay) || ' per verkocht product** extra. '
     || 'Hoe dat werkt, staat in ' || v_lev || '. '
-    || case when v_levg > 0 then 'Elke levering die je invult, telt mee voor je **' || v_levg || ' leveringen** per week. De verkochte stuks tellen niet mee voor je gemaakte stuks.'
+    || 'Leveren doen de bezorgers, de Sr. Koks en de leiding. '
+    || case when v_levg > 0 then 'Elke levering die je invult, telt als één levering voor het weekminimum. De verkochte stuks tellen niet mee voor je gemaakte stuks.'
             else 'Leveringen tellen niet mee voor het weekminimum.' end || E'\n\n'
     || E'**⚠️ Let op**\n'
     || '- Voer enkel in wat je echt gemaakt hebt. Valse of opgeblazen invoer betekent **ontslag** en je openstaande geld vervalt.' || E'\n'
@@ -1227,7 +1247,8 @@ declare
   v_text text;
 begin
   v_text := 'Breng onze producten naar klanten in de stad. Voor elk product dat je verkoopt krijg je **' || _eur(v_pay) || '** van de pizzeria, bovenop je productie.'
-    || case when v_levg > 0 then ' Iedereen doet minstens **' || v_levg || ' leveringen per week**: dat hoort bij het weekdoel.' else '' end || E'\n\n'
+    || ' Leveren doen de **bezorgers**, de **Sr. Koks** en de leiding.'
+    || case when v_levg > 0 then ' Bezorgers en de leiding doen minstens **' || v_levg || ' leveringen per week** (weekdoel).' else '' end || E'\n\n'
     || E'**1️⃣ Neem 100 stuks mee**\n' || 'Neem **100 stuks van één product** mee uit de zaak voor je start. Zonder producten op zak krijg je **geen marker** naar de klant!' || E'\n\n'
     || E'**2️⃣ Ga naar de achterkant**\n' || 'Loop links rond de pizzeria en ga binnen via de deur naast de gele kratten.' || E'\n\n'
     || E'**3️⃣ Start aan de trap**\n' || 'Binnen, aan de **trap naar boven**, hangt een kastje. Kijk ernaar (oogje) en kies **Bestelbus pizza**.' || E'\n\n'
@@ -1565,7 +1586,7 @@ end $$;
 create or replace function fn_log_production(p_items jsonb, p_note text default '') returns json
 language plpgsql security definer set search_path = public, auth as $$
 declare
-  v_me members := _need();
+  v_me members := _need('maken');
   v_item jsonb; v_p products; v_q int; v_raw text; v_it jsonb;
   v_clean jsonb := '[]'; v_qty int := 0; v_amount numeric := 0; v_id uuid;
 begin
@@ -1604,7 +1625,7 @@ end $$;
 create or replace function fn_log_delivery(p_product uuid, p_qty int, p_note text default '') returns json
 language plpgsql security definer set search_path = public, auth as $$
 declare
-  v_me members := _need();
+  v_me members := _need('leveren');
   v_p products; v_pay numeric := coalesce((select delivery_pay from settings where id), 100);
   v_note text := left(trim(coalesce(p_note, '')), 200); v_items jsonb; v_id uuid;
 begin
@@ -1945,7 +1966,7 @@ create or replace function fn_save_member(p_id uuid, p_name text, p_discord_id t
 language plpgsql security definer set search_path = public, auth as $$
 declare
   v_me members := _need('personeel'); v_name text := _clean(p_name); v_discord text := nullif(trim(coalesce(p_discord_id, '')), '');
-  v_role text := case when p_role in ('eigenaar', 'mede-eigenaar', 'manager', 'kok') then p_role else 'kok' end;
+  v_role text := case when p_role in ('eigenaar', 'mede-eigenaar', 'sr-manager', 'manager', 'sr-kok', 'kok', 'bezorger') then p_role else 'kok' end;
   v_owner boolean := 'instellingen' = any(_perms(v_me.role));
   v_t members; v_new members; v_changes text[] := '{}';
 begin
@@ -1955,11 +1976,14 @@ begin
   if v_discord is not null and exists (select 1 from members where discord_id = v_discord and id is distinct from p_id) then raise exception 'DISCORD_AL_GEBRUIKT'; end if;
   -- alleen wie instellingen-recht heeft (eigenaar / mede-eigenaar) mag iemand eigenaar maken
   if v_role = 'eigenaar' and not v_owner then raise exception 'GEEN_RECHT'; end if;
+  -- rollen met instellingen-recht (Sr. Manager en hoger) geeft enkel wie dat recht zelf heeft
+  if 'instellingen' = any(_perms(v_role)) and not v_owner then raise exception 'GEEN_RECHT'; end if;
 
   if p_id is not null then
     select * into v_t from members where id = p_id for update;
     if v_t.id is null then raise exception 'NIET_GEVONDEN'; end if;
     if v_t.role = 'eigenaar' and not v_owner then raise exception 'EIGENAAR'; end if;
+    if 'instellingen' = any(_perms(v_t.role)) and not v_owner then raise exception 'GEEN_RECHT'; end if;
     if v_t.role = 'eigenaar' and v_role <> 'eigenaar'
        and (select count(*) from members where role = 'eigenaar' and active) <= 1 then raise exception 'EIGENAAR'; end if;
     if v_t.role <> v_role then v_changes := v_changes || ('rol ' || _role_label(v_t.role) || ' → ' || _role_label(v_role)); end if;

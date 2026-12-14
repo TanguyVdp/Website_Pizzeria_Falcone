@@ -14,7 +14,10 @@ Live: https://tanguyvdp.github.io/Website_Pizzeria_Falcone/ (GitHub Pages, branc
 ## Openen
 Dubbelklik `index.html` (geen build, geen server nodig). `index.html?als=m3` opent meteen als een
 demo-account (het echte team: m1 Bob eigenaar, m2 Lenny mede-eigenaar, m3/m4 manager, m5–m14 kok).
-Rollen: enkel eigenaar, mede-eigenaar, manager en kok (leverancier/shopmedewerker bestaan niet meer, zie `update-rollen.sql`). Geen leeftijden in de demodata: de repo is publiek.
+Rollen (rang, hoog → laag): eigenaar, mede-eigenaar, sr-manager, manager, sr-kok, kok, bezorger (`update-rollen-v2.sql`).
+Rechten `beheer`/`personeel`/`instellingen` + taken `maken` (productie) en `leveren` (leveringen): kok enkel maken, bezorger enkel leveren,
+Sr. Kok allebei, manager en hoger alles; Sr. Manager = zoals mede-eigenaar. Weekdoel per rol via `goals` (JS) ↔ `_goals` (SQL): kok/Sr. Kok stuks,
+bezorger leveringen, leiding allebei. Rollen met `instellingen` geeft/bewerkt enkel wie zelf `instellingen` heeft. Geen leeftijden in de demodata: de repo is publiek.
 
 ## Structuur
 - Plain HTML/CSS/JS, geen framework, geen modules. Alles hangt aan `window.App`. Scriptvolgorde in `index.html` is belangrijk

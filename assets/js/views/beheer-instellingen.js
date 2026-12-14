@@ -3,7 +3,10 @@
   const U = App.U, C = App.C, L = App.L, I = App.icon;
   const store = App.store;
   const PERMS = [
-    ['Productie invoeren & eigen cijfers', () => true],
+    ['Eigen cijfers, ledenlijst, afwezigheid melden', () => true],
+    ['Productie invoeren', r => r.perms.includes('maken')],
+    ['Leveringen invullen', r => r.perms.includes('leveren')],
+    ['Weekdoel', r => (r.goals || []).map(g => g === 'maken' ? 'stuks' : 'leveringen').join(' + ') || false],
     ['Prioriteiten, voorraad, prijzen, uitbetalingen, logboek', r => r.perms.includes('beheer')],
     ['Personeel, rollen, warns & afwezigheid keuren', r => r.perms.includes('personeel')],
     ['Instellingen & Discord', r => r.perms.includes('instellingen')]
@@ -138,7 +141,7 @@
             ${C.cardHead('Rollen & rechten', 'Overzicht van wat elke rol mag', '', 'shield')}
             <div class="table-wrap"><table class="perm-grid">
               <thead><tr><th>Recht</th>${App.ROLES.map(r => `<th>${r.label}</th>`).join('')}</tr></thead>
-              <tbody>${PERMS.map(([label, fn]) => `<tr><td>${label}</td>${App.ROLES.map(r => `<td class="${fn(r) ? 'yes' : 'no'}">${I(fn(r) ? 'check' : 'minus', 16)}</td>`).join('')}</tr>`).join('')}</tbody>
+              <tbody>${PERMS.map(([label, fn]) => `<tr><td>${label}</td>${App.ROLES.map(r => { const v = fn(r); return typeof v === 'string' ? `<td class="yes" style="font-size:12px;font-weight:650">${v}</td>` : `<td class="${v ? 'yes' : 'no'}">${I(v ? 'check' : 'minus', 16)}</td>`; }).join('')}</tr>`).join('')}</tbody>
             </table></div>
           </div>
 
