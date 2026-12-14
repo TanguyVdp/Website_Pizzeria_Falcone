@@ -6,7 +6,7 @@
     ['Eigen cijfers, ledenlijst, afwezigheid melden', () => true],
     ['Productie invoeren', r => r.perms.includes('maken')],
     ['Leveringen invullen', r => r.perms.includes('leveren')],
-    ['Weekdoel', r => (r.goals || []).map(g => g === 'maken' ? 'stuks' : 'leveringen').join(' + ') || false],
+    ['Weekdoel', r => (r.goals || []).map(g => g === 'maken' ? 'stuks' : 'leveringen').join(' of ') || false],
     ['Prioriteiten, voorraad, prijzen, uitbetalingen, logboek', r => r.perms.includes('beheer')],
     ['Personeel, rollen, warns & afwezigheid keuren', r => r.perms.includes('personeel')],
     ['Instellingen & Discord', r => r.perms.includes('instellingen')]

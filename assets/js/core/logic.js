@@ -92,10 +92,11 @@
   L.weekProgress = (memberId, range = L.week(0)) => {
     const made = L.sum(L.entries({ memberId, ...range, kind: 'productie' })).qty;
     const lev = L.entries({ memberId, ...range, kind: 'levering' }).length;
-    // welk doel geldt hangt af van de rol: kok = stuks, bezorger = leveringen, leiding = allebei
+    // welk doel geldt hangt af van de rol: kok = stuks, bezorger = leveringen, Sr. Kok en leiding = één van de twee (either)
     const goals = L.role((L.member(memberId) || {}).role).goals || [];
     const goal = goals.includes('maken') ? L.weekGoal() : 0, levGoal = goals.includes('leveren') ? L.weekDeliveries() : 0, any = goal > 0 || levGoal > 0;
-    return { made, lev, goal, levGoal, any, done: any && made >= goal && lev >= levGoal };
+    return { made, lev, goal, levGoal, any, either: goal > 0 && levGoal > 0,
+             done: (goal > 0 && made >= goal) || (levGoal > 0 && lev >= levGoal) };
   };
   // leveringen: uitbetaling per verkocht product (instelling, standaard App.LEVERING.PAY)
   L.deliveryPay = () => { const v = db().settings.deliveryPay; return v == null ? App.LEVERING.PAY : v; };

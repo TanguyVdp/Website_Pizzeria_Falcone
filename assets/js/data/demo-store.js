@@ -9,7 +9,7 @@
   const U = App.U;
   const KEY = App.CONFIG.STORAGE_KEY;
   const SKEY = KEY + '-sessie';
-  const VERSION = 19;
+  const VERSION = 20;
   const DAY = 864e5;
   const listeners = new Set();
   let db = null;

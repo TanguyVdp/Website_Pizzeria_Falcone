@@ -29,7 +29,7 @@ App.RULES = {
   UNDO_MINUTES: 15,             // zo lang kan een medewerker een eigen invoer nog verwijderen
   MAX_QTY_PER_LINE: 500,        // max aantal stuks per product per invoer
   WEEK_GOAL: 400,               // standaard weekdoel: stuks per persoon per week (0 = geen weekdoel; aan te passen in Instellingen)
-  WEEK_DELIVERIES: 10,          // en zoveel leveringen per persoon per week (elke ingevulde levering telt als één; 0 = geen)
+  WEEK_DELIVERIES: 25,          // weekdoel leveringen (elke ingevulde levering telt als één; 0 = geen)
   DISCORD_ID: /^\d{17,20}$/,    // geldig Discord-ID (ook voor kanaal-ID's)
   BOT_TOKEN: /^[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{20,}$/,
   BOT_PERMISSIONS: 268454912    // Kanalen bekijken + Berichten versturen + Links insluiten + Rollen beheren (warn-rollen)
@@ -59,14 +59,15 @@ App.PRIORITIES = [
 //  instellingen= algemene instellingen + Discord
 // emoji + plural = koppen in de Discord-ledenlijst (⚠️ zelfde in schema.sql: _role_emoji / _role_plural)
 //  maken       = productie invoeren · leveren = leveringen invullen
-// goals = welk weekdoel geldt: 'maken' = weekGoal stuks, 'leveren' = weekDeliveries leveringen (⚠️ zelfde in schema.sql: _goals)
+// goals = welk weekdoel geldt: 'maken' = weekGoal stuks, 'leveren' = weekDeliveries leveringen. Twee goals = één van de twee halen is genoeg.
+// (⚠️ zelfde in schema.sql: _goals)
 // Volgorde = rang, hoogste eerst (ledenlijst, personeel).
 App.ROLES = [
   { id: 'eigenaar',   label: 'Eigenaar', plural: 'Eigenaars', emoji: '👑',    icon: 'crown',  tone: 'gold',  perms: ['beheer', 'personeel', 'instellingen', 'maken', 'leveren'], goals: ['maken', 'leveren'] },
   { id: 'mede-eigenaar', label: 'Mede-eigenaar', plural: 'Mede-eigenaars', emoji: '🤝', icon: 'crown', tone: 'gold', perms: ['beheer', 'personeel', 'instellingen', 'maken', 'leveren'], goals: ['maken', 'leveren'] },
   { id: 'sr-manager', label: 'Sr. Manager', plural: 'Sr. Managers', emoji: '🎖️', icon: 'star', tone: 'gold', perms: ['beheer', 'personeel', 'instellingen', 'maken', 'leveren'], goals: ['maken', 'leveren'] },
   { id: 'manager',    label: 'Manager', plural: 'Managers', emoji: '📋',     icon: 'star',   tone: 'red',   perms: ['beheer', 'personeel', 'maken', 'leveren'], goals: ['maken', 'leveren'] },
-  { id: 'sr-kok',     label: 'Sr. Kok', plural: 'Sr. Koks', emoji: '🔥',     icon: 'chef',   tone: 'green', perms: ['maken', 'leveren'], goals: ['maken'] },
+  { id: 'sr-kok',     label: 'Sr. Kok', plural: 'Sr. Koks', emoji: '🔥',     icon: 'chef',   tone: 'green', perms: ['maken', 'leveren'], goals: ['maken', 'leveren'] },
   { id: 'kok',        label: 'Kok', plural: 'Koks', emoji: '👨‍🍳',         icon: 'chef',   tone: 'green', perms: ['maken'], goals: ['maken'] },
   { id: 'bezorger',   label: 'Bezorger', plural: 'Bezorgers', emoji: '🚚',  icon: 'truck',  tone: 'blurple', perms: ['leveren'], goals: ['leveren'] }
 ];
@@ -152,7 +153,7 @@ App.HOUSE_RULES = { MAX: 8000, DEFAULT: `## 1. Gedrag
 - Alles wat je maakt, voer je meteen en eerlijk in op het portaal.
 - Valse of opgeblazen invoer betekent ontslag, en je openstaande uitbetaling vervalt.
 - Volg de prioriteiten: **Urgent** eerst, **Niet maken** maak je niet.
-- Het weekdoel: **400 stuks** voor koks, **10 leveringen** voor bezorgers en allebei voor de leiding. Een keer niet halen is geen probleem, structureel niet halen betekent een gesprek.
+- Het weekdoel: **400 stuks** voor koks, **25 leveringen** voor bezorgers, en voor Sr. Koks en de leiding **400 stuks of 25 leveringen**. Een keer niet halen is geen probleem, structureel niet halen betekent een gesprek.
 
 ## 6. Geld & kassa
 - Alles loopt via de kassa. Je rekent de prijzen van de menukaart en geeft geen eigen kortingen zonder toestemming van de leiding.

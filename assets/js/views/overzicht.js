@@ -93,9 +93,9 @@
               value: `${U.num(myWeek.qty)}<span class="k-of"> / ${U.num(goal)}</span>`,
               sub: `<div class="goal-bar ${myWeek.qty >= goal ? 'done' : ''}"><i style="width:${goalPct}%"></i></div>`
                 + (wp.done ? `<b class="goal-ok">${I('target', 13)}Weekdoel gehaald!</b>`
-                  : myWeek.qty >= goal ? `<b class="goal-ok">${I('check', 13)}${U.num(goal)} stuks gehaald</b>` : `Nog <b>${U.num(goal - myWeek.qty)}</b> stuks`)
+                  : `Nog <b>${U.num(goal - myWeek.qty)}</b> stuks`)
                 + ` · ${U.eur(myWeek.amount)}`
-                + (wp.levGoal ? `<a class="goal-lev ${wp.lev >= wp.levGoal ? 'ok' : ''}" href="#/leveringen">${I('truck', 13)}<b>${wp.lev} / ${wp.levGoal}</b> leveringen${wp.lev >= wp.levGoal ? ' ✓' : ` · nog ${wp.levGoal - wp.lev}`}</a>` : '') })
+                + (wp.levGoal ? `<a class="goal-lev ${wp.lev >= wp.levGoal ? 'ok' : ''}" href="#/leveringen">${I('truck', 13)}${wp.either ? 'of ' : ''}<b>${wp.lev} / ${wp.levGoal}</b> leveringen${wp.lev >= wp.levGoal ? ' ✓' : ` · nog ${wp.levGoal - wp.lev}`}</a>` : '') })
             : wp.levGoal ? C.kpi({ label: 'Leveringen deze week', icon: 'truck', tone: wp.done ? 'green' : 'red', cls: 'kpi-goal',
               value: `${wp.lev}<span class="k-of"> / ${wp.levGoal}</span>`,
               sub: `<div class="goal-bar ${wp.done ? 'done' : ''}"><i style="width:${Math.min(100, Math.round(wp.lev / wp.levGoal * 100))}%"></i></div>`

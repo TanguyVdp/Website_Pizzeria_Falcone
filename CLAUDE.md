@@ -16,8 +16,8 @@ Dubbelklik `index.html` (geen build, geen server nodig). `index.html?als=m3` ope
 demo-account (het echte team: m1 Bob eigenaar, m2 Lenny mede-eigenaar, m3/m4 manager, m5–m14 kok).
 Rollen (rang, hoog → laag): eigenaar, mede-eigenaar, sr-manager, manager, sr-kok, kok, bezorger (`update-rollen-v2.sql`).
 Rechten `beheer`/`personeel`/`instellingen` + taken `maken` (productie) en `leveren` (leveringen): kok enkel maken, bezorger enkel leveren,
-Sr. Kok allebei, manager en hoger alles; Sr. Manager = zoals mede-eigenaar. Weekdoel per rol via `goals` (JS) ↔ `_goals` (SQL): kok/Sr. Kok stuks,
-bezorger leveringen, leiding allebei. Rollen met `instellingen` geeft/bewerkt enkel wie zelf `instellingen` heeft. Geen leeftijden in de demodata: de repo is publiek.
+Sr. Kok allebei, manager en hoger alles; Sr. Manager = zoals mede-eigenaar. Weekdoel per rol via `goals` (JS) ↔ `_goals` (SQL): kok stuks,
+bezorger leveringen, Sr. Kok en leiding stuks óf leveringen (één van de twee halen = gehaald). Rollen met `instellingen` geeft/bewerkt enkel wie zelf `instellingen` heeft. Geen leeftijden in de demodata: de repo is publiek.
 
 ## Structuur
 - Plain HTML/CSS/JS, geen framework, geen modules. Alles hangt aan `window.App`. Scriptvolgorde in `index.html` is belangrijk
@@ -65,8 +65,8 @@ bezorger leveringen, leiding allebei. Rollen met `instellingen` geeft/bewerkt en
 - Discord-kanalen (`App.DISCORD_CHANNELS` ↔ check op `discord_channels`): productie-logs, uitbetalingen, prioriteiten, beheer-logs, warns, afwezigheid
   (logs via pg_net, async) en ledenlijst = één bericht dat `_ledenlijst_sync()` bewerkt via de extensie `http` (synchroon PATCH,
   pg_net kan geen PATCH). Triggers op members/absences + pg_cron elk kwartier (nieuwe dag). Rollen: `emoji`/`plural` in App.ROLES ↔ `_role_emoji`/`_role_plural`.
-- Weekdoel = `weekGoal` stuks gemaakt (productie) **én** `weekDeliveries` leveringen (aantal ingevulde leveringen, SQL `week_deliveries`, standaard 10);
-  `L.weekProgress(memberId)` → { made, lev, done }. KPI "Deze week gemaakt" toont x / weekGoal (`L.weekGoal()`) + een regel x / 10 leveringen, overzicht heeft ook "Productie per week" (`L.weekly(n)`).
+- Weekdoel = `weekGoal` stuks gemaakt (productie) en/of `weekDeliveries` leveringen (aantal ingevulde leveringen, SQL `week_deliveries`, standaard 25),
+  per rol (`goals`); `L.weekProgress(memberId)` → { made, lev, goal, levGoal, either, done }. KPI "Deze week gemaakt" toont x / weekGoal (`L.weekGoal()`) + een regel x / 10 leveringen, overzicht heeft ook "Productie per week" (`L.weekly(n)`).
   Discord `#weekdoel` = één bericht per week (`discord_channels.period` = maandag) dat `_weekdoel_sync()` bewerkt via `http` als er iemand
   bij komt die het doel haalde (trigger op entries + pg_cron elk kwartier); nieuwe week → oud bericht verwijderd, nieuw bericht (`_week_msg_cleanup` ruimt achtergebleven oude weekberichten van de bot op).
   `#overzicht` = idem met hoeveel er die week gemaakt is (`_overzicht_text`, pg_cron elke minuut, enkel PATCH als de tekst veranderde).
