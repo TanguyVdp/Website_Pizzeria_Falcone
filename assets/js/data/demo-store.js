@@ -9,7 +9,7 @@
   const U = App.U;
   const KEY = App.CONFIG.STORAGE_KEY;
   const SKEY = KEY + '-sessie';
-  const VERSION = 20;
+  const VERSION = 21;
   const DAY = 864e5;
   const listeners = new Set();
   let db = null;
@@ -34,16 +34,16 @@
       ['m2', 'Lenny F.', 'mede-eigenaar', '301928475610293847', 140],
       ['m3', 'Rico F.', 'manager', '419283746501928374', 110],
       ['m4', 'Jeffry F.', 'manager', '520193847561029384', 95],
-      ['m5', 'Ralph F.', 'kok', '612039485761029348', 80],
-      ['m6', 'Tycho K.', 'kok', '701928374650192837', 60],
-      ['m7', 'Sem K.', 'kok', '812039475610293847', 45],
-      ['m8', 'Stijn T.', 'kok', '903817264510293846', 30],
-      ['m9', 'Ivar S.', 'kok', '357201948561029384', 120],
-      ['m10', 'Mike W.', 'kok', '468120395847102938', 100],
-      ['m11', 'Kees A.', 'kok', '579310284756102934', 70],
-      ['m12', 'Muis A.', 'kok', '680421937561029384', 40],
-      ['m13', 'Brammetje H.', 'kok', '791503846172039485', 20],
-      ['m14', 'Salih S.', 'kok', '842617390561028473', 9]
+      ['m5', 'Ralph F.', 'sr-kok', '612039485761029348', 80],
+      ['m6', 'Tycho K.', 'sr-kok', '701928374650192837', 60],
+      ['m7', 'Sem K.', 'sr-kok', '812039475610293847', 45],
+      ['m8', 'Stijn T.', 'sr-kok', '903817264510293846', 30],
+      ['m9', 'Ivar S.', 'sr-kok', '357201948561029384', 120],
+      ['m10', 'Mike W.', 'sr-kok', '468120395847102938', 100],
+      ['m11', 'Kees A.', 'sr-kok', '579310284756102934', 70],
+      ['m12', 'Muis A.', 'sr-kok', '680421937561029384', 40],
+      ['m13', 'Brammetje H.', 'sr-kok', '791503846172039485', 20],
+      ['m14', 'Salih S.', 'sr-kok', '842617390561028473', 9]
     ].map(([id, name, role, discordId, d]) => ({ id, name, role, discordId, joinedAt: at(d, 19), active: true, note: '' }));
 
     const products = [
