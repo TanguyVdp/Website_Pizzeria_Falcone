@@ -129,4 +129,5 @@ De bot staat in de ledenlijst als *offline*. Dat is normaal: hij post enkel beri
 - **Status voor leveringen** (Urgent, Hoog, Normaal, Laag, Niet leveren): draai één keer `supabase/update-leveringen-status.sql` (na `update-weekdoel-leveringen.sql`).
   Je kiest de status bij **Prioriteiten & voorraad**.
 - **Nieuwe rollen** (Sr. Manager, Sr. Kok, Bezorger; weekdoel per rol: kok 400 stuks, bezorger 25 leveringen, Sr. Kok en leiding 400 stuks of 25 leveringen): draai één keer `supabase/update-rollen-v2.sql` (na `update-leveringen-status.sql`).
+- **Iedereen mag maken en leveren + zaterdag-herinnering** (de rol bepaalt enkel het weekdoel; zaterdag 18:00 tagt de bot in #weekdoel wie het doel nog niet haalde): draai één keer `supabase/update-weekdoel-herinnering.sql` (na `update-rollen-v2.sql`).
   Zet daarna bij **Personeel** iedereen op de juiste rol: koks kunnen geen leveringen meer invullen.

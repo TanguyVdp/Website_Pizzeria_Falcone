@@ -68,8 +68,8 @@ App.ROLES = [
   { id: 'sr-manager', label: 'Sr. Manager', plural: 'Sr. Managers', emoji: '🎖️', icon: 'star', tone: 'gold', perms: ['beheer', 'personeel', 'instellingen', 'maken', 'leveren'], goals: ['maken', 'leveren'] },
   { id: 'manager',    label: 'Manager', plural: 'Managers', emoji: '📋',     icon: 'star',   tone: 'red',   perms: ['beheer', 'personeel', 'maken', 'leveren'], goals: ['maken', 'leveren'] },
   { id: 'sr-kok',     label: 'Sr. Kok', plural: 'Sr. Koks', emoji: '🔥',     icon: 'chef',   tone: 'green', perms: ['maken', 'leveren'], goals: ['maken', 'leveren'] },
-  { id: 'kok',        label: 'Kok', plural: 'Koks', emoji: '👨‍🍳',         icon: 'chef',   tone: 'green', perms: ['maken'], goals: ['maken'] },
-  { id: 'bezorger',   label: 'Bezorger', plural: 'Bezorgers', emoji: '🚚',  icon: 'truck',  tone: 'blurple', perms: ['leveren'], goals: ['leveren'] }
+  { id: 'kok',        label: 'Kok', plural: 'Koks', emoji: '👨‍🍳',         icon: 'chef',   tone: 'green', perms: ['maken', 'leveren'], goals: ['maken'] },
+  { id: 'bezorger',   label: 'Bezorger', plural: 'Bezorgers', emoji: '🚚',  icon: 'truck',  tone: 'blurple', perms: ['maken', 'leveren'], goals: ['leveren'] }
 ];
 
 // Soorten logregels. Deze worden later 1-op-1 door de Discord-bot gepost (zie CLAUDE.md).

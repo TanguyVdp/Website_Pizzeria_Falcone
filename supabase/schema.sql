@@ -221,8 +221,8 @@ language sql immutable as $$
     when 'sr-manager'    then array['beheer', 'personeel', 'instellingen', 'maken', 'leveren']
     when 'manager'       then array['beheer', 'personeel', 'maken', 'leveren']
     when 'sr-kok'        then array['maken', 'leveren']
-    when 'kok'           then array['maken']
-    when 'bezorger'      then array['leveren']
+    when 'kok'           then array['maken', 'leveren']
+    when 'bezorger'      then array['maken', 'leveren']
     else array[]::text[] end;
 $$;
 
@@ -678,7 +678,7 @@ language sql immutable as $$
 $$;
 
 -- oude weekberichten van de bot in dit kanaal verwijderen (alles behalve p_keep).
--- Herkent ze aan de titel (Weekdoel · week 49 / Weekoverzicht · week 49), andere berichten blijven staan.
+-- Herkent ze aan de titel (Weekdoel · week 49 / Weekoverzicht · week 49 / Herinnering · week 49 van een vorige week), andere berichten blijven staan.
 -- Nodig: de bot mag de berichtgeschiedenis lezen. Lukt het niet, dan gebeurt er gewoon niets.
 create or replace function _week_msg_cleanup(p_channel text, p_keep text default null) returns int
 language plpgsql security definer set search_path = public as $$
@@ -691,7 +691,9 @@ begin
   if v_status <> 200 then return 0; end if;
   for m in select x from jsonb_array_elements(v_content::jsonb) x loop
     if m -> 'author' ->> 'id' = v_bot and m ->> 'id' is distinct from p_keep
-       and m::text ~ '(Weekdoel|Weekoverzicht) . week [0-9]' then
+       and (m::text ~ '(Weekdoel|Weekoverzicht) . week [0-9]'
+            -- de zaterdag-herinnering van een vorige week mag ook weg
+            or (m::text ~ 'Herinnering . week [0-9]' and m::text !~ ('Herinnering . week ' || to_char(_week_start(_today()), 'IW') || '[^0-9]'))) then
       perform _discord_api('DELETE', '/channels/' || v_cid || '/messages/' || (m ->> 'id'), null);
       v_n := v_n + 1;
     end if;
@@ -747,6 +749,68 @@ create or replace function _weekdoel_sync(p_force boolean default false) returns
 language sql security definer set search_path = public as $$ select _week_msg_sync('weekdoel', p_force); $$;
 create or replace function _overzicht_sync(p_force boolean default false) returns void
 language sql security definer set search_path = public as $$ select _week_msg_sync('overzicht', p_force); $$;
+
+-- zaterdag 18:00 (Brussel): in #weekdoel iedereen taggen die zijn weekdoel nog niet haalde.
+-- Wie deze week goedgekeurd afwezig is, krijgt geen tag. Het doel hangt af van de rol (_goals).
+-- pg_cron draait om 16:00 en 17:00 UTC op zaterdag, de functie kijkt zelf of het 18 uur is in Brussel (zomer- en wintertijd).
+-- p_force = meteen sturen, los van dag en uur (let op: dat tagt echt). Geeft terug hoeveel mensen getagd zijn.
+create or replace function _weekdoel_herinnering(p_force boolean default false) returns int
+language plpgsql security definer set search_path = public as $$
+declare
+  v_now timestamp := now() at time zone 'Europe/Brussels';
+  v_week date := _week_start(_today());
+  v_goal int := coalesce((select week_goal from settings where id), 0);
+  v_levg int := coalesce((select week_deliveries from settings where id), 0);
+  v_from timestamptz; v_to timestamptz;
+  v_cid text; v text; v_lines text := ''; v_line text; v_ids jsonb := '[]'::jsonb; v_n int := 0; v_more int := 0; r record;
+  v_status int; v_content text;
+begin
+  if not p_force and (extract(isodow from v_now) <> 6 or extract(hour from v_now) <> 18) then return 0; end if;
+  if v_goal = 0 and v_levg = 0 then return 0; end if;
+  select channel_id into v_cid from discord_channels where channel = 'weekdoel';
+  if v_cid is null or not exists (select 1 from discord_bot) then return 0; end if;
+  v_from := v_week::timestamp at time zone 'Europe/Brussels';
+  v_to := (v_week + 7)::timestamp at time zone 'Europe/Brussels';
+  for r in
+    select m.name, m.discord_id, g.goal, g.lev, s.made, s.levs
+    from members m
+    cross join lateral (select case when 'maken' = any(_goals(m.role)) then v_goal else 0 end as goal,
+                               case when 'leveren' = any(_goals(m.role)) then v_levg else 0 end as lev) g
+    cross join lateral (
+      select coalesce(sum(x.q) filter (where x.kind = 'productie'), 0) as made, count(*) filter (where x.kind = 'levering') as levs
+      from (select e.kind, (select coalesce(sum((i ->> 'qty')::int), 0) from jsonb_array_elements(e.items) i) as q
+            from entries e where e.member_id = m.id and e.ts >= v_from and e.ts < v_to) x) s
+    where m.active and (g.goal > 0 or g.lev > 0)
+      and not (g.goal > 0 and s.made >= g.goal) and not (g.lev > 0 and s.levs >= g.lev)
+      and not exists (select 1 from absences a where a.member_id = m.id and a.status = 'goedgekeurd'
+                      and a.date_from <= v_week + 6 and a.date_to >= v_week)
+    order by lower(m.name)
+  loop
+    v_line := case when r.discord_id ~ '^\d{17,20}$' then '<@' || r.discord_id || '>' else '**' || r.name || '**' end || ' · '
+      || concat_ws(' of ', case when r.goal > 0 then _num(r.made) || ' / ' || _num(r.goal) || ' stuks' end,
+                           case when r.lev > 0 then r.levs || ' / ' || r.lev || ' leveringen' end);
+    if char_length(v_lines) + char_length(v_line) > 1500 or jsonb_array_length(v_ids) >= 100 then v_more := v_more + 1; continue; end if;
+    v_lines := v_lines || E'\n' || v_line;
+    v_n := v_n + 1;
+    if r.discord_id ~ '^\d{17,20}$' then v_ids := v_ids || to_jsonb(r.discord_id); end if;
+  end loop;
+  v := '## ⏰ Herinnering · week ' || to_char(v_week, 'IW') || E'\n';
+  if v_n = 0 and v_more = 0 then
+    v := v || 'Iedereen heeft zijn weekdoel deze week al gehaald. Grazie mille! 🎉';
+  else
+    v := v || 'Deze collega''s hebben hun weekdoel nog niet gehaald. Je hebt nog tot **zondag 23:59**! 💪' || E'\n' || v_lines
+      || case when v_more > 0 then E'\n… en nog ' || v_more || ' collega''s' else '' end
+      || E'\n\n-# Je weekdoel hangt af van je rol: kijk op het portaal hoeveel je al hebt. Wie deze week afwezig gemeld is, krijgt geen tag.';
+  end if;
+  select d.status, d.content into v_status, v_content from _discord_api('POST', '/channels/' || v_cid || '/messages',
+    jsonb_build_object('content', v, 'allowed_mentions', jsonb_build_object('parse', '[]'::jsonb, 'users', v_ids))) d;
+  update discord_channels set last_code = v_status, last_request = null, last_ts = now(),
+         last_error = case when v_status between 200 and 299 then null else left(v_content, 300) end
+   where channel = 'weekdoel';
+  return v_n;
+exception when others then
+  return 0;   -- Discord mag nooit iets tegenhouden
+end $$;
 
 create or replace function _weekdoel_trigger() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -1054,7 +1118,7 @@ begin
        else '' end
     || E'**🚚 Leveringen**\n' || 'Verkoop je producten aan klanten in de stad, dan krijg je **' || _eur(v_levpay) || ' per verkocht product** extra. '
     || 'Hoe dat werkt, staat in ' || v_lev || '. '
-    || 'Leveren doen de bezorgers, de Sr. Koks en de leiding. '
+    || 'Iedereen mag leveren en producten maken: je rol bepaalt enkel je weekminimum. '
     || case when v_levg > 0 then 'Elke levering die je invult, telt als één levering voor het weekminimum. De verkochte stuks tellen niet mee voor je gemaakte stuks.'
             else 'Leveringen tellen niet mee voor het weekminimum.' end || E'\n\n'
     || E'**⚠️ Let op**\n'
@@ -1248,7 +1312,7 @@ declare
   v_text text;
 begin
   v_text := 'Breng onze producten naar klanten in de stad. Voor elk product dat je verkoopt krijg je **' || _eur(v_pay) || '** van de pizzeria, bovenop je productie.'
-    || ' Leveren doen de **bezorgers**, de **Sr. Koks** en de leiding.'
+    || ' **Iedereen** mag leveren en producten maken: je rol bepaalt enkel je weekdoel.'
     || case when v_levg > 0 then ' Weekdoel: bezorgers minstens **' || v_levg || ' leveringen per week**, voor Sr. Koks en de leiding tellen ' || v_levg || ' leveringen ook (in plaats van de stuks).' else '' end || E'\n\n'
     || E'**1️⃣ Neem 100 stuks mee**\n' || 'Neem **100 stuks van één product** mee uit de zaak voor je start. Zonder producten op zak krijg je **geen marker** naar de klant!' || E'\n\n'
     || E'**2️⃣ Ga naar de achterkant**\n' || 'Loop links rond de pizzeria en ga binnen via de deur naast de gele kratten.' || E'\n\n'
@@ -2373,6 +2437,7 @@ do $$ begin
   perform cron.schedule('falcone-overzicht', '* * * * *', 'select public._overzicht_sync()');     -- elke minuut (enkel als er iets veranderde)
   perform cron.schedule('falcone-openstaand', '* * * * *', 'select public._openstaand_sync()');   -- elke minuut (enkel als er iets veranderde)
   perform cron.schedule('falcone-afwezig', '*/15 * * * *', 'select public._afwezig_sync()');   -- nieuwe dag: wie nu afwezig is verandert
+  perform cron.schedule('falcone-weekdoel-herinnering', '0 16,17 * * 6', 'select public._weekdoel_herinnering()');   -- zaterdag 18:00 Brussel
 exception when others then raise notice 'pg_cron: ledenlijst niet ingepland (%)', sqlerrm;
 end $$;
 
@@ -2434,6 +2499,7 @@ revoke execute on function _week_msg_text(text, date, boolean) from public, anon
 revoke execute on function _week_msg_sync(text, boolean) from public, anon, authenticated;
 revoke execute on function _week_msg_body(text, text) from public, anon, authenticated;
 revoke execute on function _week_msg_cleanup(text, text) from public, anon, authenticated;
+revoke execute on function _weekdoel_herinnering(boolean) from public, anon, authenticated;
 revoke execute on function _weekdoel_trigger() from public, anon, authenticated;
 revoke execute on function _openstaand_text() from public, anon, authenticated;
 revoke execute on function _openstaand_sync(boolean) from public, anon, authenticated;

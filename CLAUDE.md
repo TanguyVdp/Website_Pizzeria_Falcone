@@ -15,8 +15,8 @@ Live: https://tanguyvdp.github.io/Website_Pizzeria_Falcone/ (GitHub Pages, branc
 Dubbelklik `index.html` (geen build, geen server nodig). `index.html?als=m3` opent meteen als een
 demo-account (het echte team: m1 Bob eigenaar, m2 Lenny mede-eigenaar, m3/m4 manager, m5–m14 kok).
 Rollen (rang, hoog → laag): eigenaar, mede-eigenaar, sr-manager, manager, sr-kok, kok, bezorger (`update-rollen-v2.sql`).
-Rechten `beheer`/`personeel`/`instellingen` + taken `maken` (productie) en `leveren` (leveringen): kok enkel maken, bezorger enkel leveren,
-Sr. Kok allebei, manager en hoger alles; Sr. Manager = zoals mede-eigenaar. Weekdoel per rol via `goals` (JS) ↔ `_goals` (SQL): kok stuks,
+Rechten `beheer`/`personeel`/`instellingen` + taken `maken` (productie) en `leveren` (leveringen): iedereen heeft allebei (de rol bepaalt enkel het weekdoel),
+manager en hoger beheer; Sr. Manager = zoals mede-eigenaar. Weekdoel per rol via `goals` (JS) ↔ `_goals` (SQL): kok stuks,
 bezorger leveringen, Sr. Kok en leiding stuks óf leveringen (één van de twee halen = gehaald). Rollen met `instellingen` geeft/bewerkt enkel wie zelf `instellingen` heeft. Geen leeftijden in de demodata: de repo is publiek.
 
 ## Structuur
@@ -69,6 +69,8 @@ bezorger leveringen, Sr. Kok en leiding stuks óf leveringen (één van de twee 
   per rol (`goals`); `L.weekProgress(memberId)` → { made, lev, goal, levGoal, either, done }. KPI "Deze week gemaakt" toont x / weekGoal (`L.weekGoal()`) + een regel x / 10 leveringen, overzicht heeft ook "Productie per week" (`L.weekly(n)`).
   Discord `#weekdoel` = één bericht per week (`discord_channels.period` = maandag) dat `_weekdoel_sync()` bewerkt via `http` als er iemand
   bij komt die het doel haalde (trigger op entries + pg_cron elk kwartier); nieuwe week → oud bericht verwijderd, nieuw bericht (`_week_msg_cleanup` ruimt achtergebleven oude weekberichten van de bot op).
+  Zaterdag 18:00 (Brussel) tagt `_weekdoel_herinnering()` in `#weekdoel` wie zijn doel nog niet haalde (niet wie die week goedgekeurd afwezig is), pg_cron `0 16,17 * * 6` UTC;
+  `_week_msg_cleanup` ruimt herinneringen van vorige weken op. Live: `supabase/update-weekdoel-herinnering.sql`.
   `#overzicht` = idem met hoeveel er die week gemaakt is (`_overzicht_text`, pg_cron elke minuut, enkel PATCH als de tekst veranderde).
   Beide via `_week_msg_sync(kanaal)` / `_week_msg_text`; `_week_msg_body` = embed met banner `assets/img/<kanaal>-banner.png` + embed met de tekst. Kanaal-ID ook instelbaar vanop de pagina zelf: `C.dcChannel(kanaal)` + `C.mountDcChannel(el)`.
 - `#openstaand` = één bericht met wie nog geld moet krijgen (per persoon het niet-uitbetaalde bedrag, hoogste eerst): `_openstaand_text()` /
