@@ -86,6 +86,8 @@ bezorger leveringen, Sr. Kok en leiding stuks óf leveringen (één van de twee 
   (pay/active/name/cat/sort_order) + na elke `fn_save_settings`. Live: `supabase/update-loon.sql` (koppelt ook meteen het kanaal-ID).
 - `#promo` (Discord #ad-berichten) = één bericht met hoe je de zaak promoot: `/ad2` + het verhaal van nu (codeblok) en de berichten voor het
   advertentiekanaal van de stad. Vaste tekst in `_promo_body()` (nieuw verhaal = functie aanpassen), `_promo_sync()` PATCHt als het veranderde. Live: `supabase/update-promo.sql`.
+  Tijdelijk verhaal = `if _today() < date '…'` in `_promo_body()` (zoals de kerstspecial t.e.m. 31/12/2026); pg_cron `falcone-promo` (elk uur) haalt het
+  na de einddatum vanzelf weg. Live: `supabase/update-promo-kerst.sql`.
 - `#outfit` (Discord #werkkleding) = één bericht met `assets/img/werkkleding.png` (uit `Foto's/Werkkleding.png`), outfitcode per functie
   (Pizza_Werkn kok, Pizza_Mana manager, Pizza_Eig (mede-)eigenaar) en afspraken: `_outfit_body()` / `_outfit_sync()`. Codes staan ook in de huisregels (blok 2). Live: `supabase/update-outfit.sql`.
 - `#gastvrijheid` (Discord #klantvriendelijkheid) = één bericht met banner `assets/img/gastvrijheid-banner.png` (uit `Foto's/Gastvrijheid.png`) en hoe je een
