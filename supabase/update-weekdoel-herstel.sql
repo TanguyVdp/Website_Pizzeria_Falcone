@@ -31,7 +31,7 @@ begin
   for m in select x from jsonb_array_elements(v_content::jsonb) x loop
     if m -> 'author' ->> 'id' = v_bot and m ->> 'id' is distinct from p_keep
        and case when p_channel = 'weekdoel' then
-             -- "Weekdoel · week 53" gevolgd door een nieuwe regel (\n in de JSON) = deze week; afgesloten weken hebben " · afgesloten" erachter
+             -- "Weekdoel · week 53" gevolgd door een nieuwe regel (\n in de JSON) = deze week, afgesloten weken hebben " · afgesloten" erachter
              m::text ~ ('Weekdoel . week ' || v_iw || '\\n')
              or (m::text ~ 'Herinnering . week [0-9]' and m::text !~ ('Herinnering . week ' || v_iw || '[^0-9]'))
            else m::text ~ '(Weekdoel|Weekoverzicht) . week [0-9]' end then
