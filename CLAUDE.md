@@ -125,4 +125,4 @@ bezorger leveringen, Sr. Kok en leiding stuks óf leveringen (één van de twee 
 - Live opstarten: zolang `members` leeg is, wordt wie als eerste inlogt eigenaar (`fn_setup_owner`).
 - UI-teksten in het Nederlands (Vlaams), Italiaanse accenten in de huisstijl (Pizze, Bevande, Buonasera…).
 - Het project staat in OneDrive en wordt ook vanaf een tweede pc (MSI-TanguyV) bewerkt: let op `*-MSI-*`-conflictkopieën.
-- SQL: nooit een `;` in een commentaarregel binnen een functie (`$$ … $$`): de Supabase SQL Editor knipt de query daar af ("syntax error at end of input").
+- PL/pgSQL: een `case when … then … end` in de voorwaarde van een `if … then` altijd tussen haakjes zetten, anders stopt de `if` bij de eerste `then` ("syntax error at end of input").
