@@ -138,7 +138,7 @@ alter table discord_channels add column if not exists last_code    int;    -- an
 alter table discord_channels add column if not exists last_error   text;
 alter table discord_channels add column if not exists period       date;   -- weekdoel/overzicht: de week (maandag) van het bericht
 alter table discord_channels drop constraint if exists discord_channels_channel_check;
-alter table discord_channels add constraint discord_channels_channel_check check (channel in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links', 'afwezig', 'loon', 'promo', 'outfit', 'leveringen', 'leveringen-logs', 'gastvrijheid'));
+alter table discord_channels add constraint discord_channels_channel_check check (channel in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links', 'afwezig', 'loon', 'promo', 'outfit', 'leveringen', 'leveringen-logs', 'gastvrijheid', 'niet-gehaald'));
 
 -- afwezigheid: melden met periode + reden, wie personeel beheert keurt goed of af (afgekeurd telt niet als afwezig)
 create table if not exists absences (
@@ -898,6 +898,62 @@ begin
   perform _weekdoel_sync();
   perform _weekdoel_herinnering_sync();
   return null;
+end $$;
+
+-- ---------- weekdoel niet gehaald ----------
+-- elke maandag één kort bericht in #niet-gehaald: wie zijn weekdoel van vorige week niet haalde (zonder tag).
+-- Zelfde regels als de herinnering (_herinnering_open): enkel actieve leden met een doel volgens hun rol, wie die week goedgekeurd
+-- afwezig was telt niet mee, en wie pas na die week begon (joined_at) ook niet.
+create or replace function _niet_gehaald_text(p_week date) returns text
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_end timestamptz := (p_week + 7)::timestamp at time zone 'Europe/Brussels';
+  v_lines text := ''; v_line text; v_n int := 0; v_more int := 0; r record;
+begin
+  for r in select o.* from _herinnering_open(p_week) o join members m on m.id = o.member_id where m.joined_at < v_end loop
+    v_line := E'\n- **' || r.name || '** · '
+      || concat_ws(' of ', case when r.goal > 0 then _num(r.made) || ' / ' || _num(r.goal) || ' stuks' end,
+                           case when r.lev > 0 then r.levs || ' / ' || r.lev || ' leveringen' end);
+    if char_length(v_lines) + char_length(v_line) > 1700 then v_more := v_more + 1; continue; end if;
+    v_lines := v_lines || v_line;
+    v_n := v_n + 1;
+  end loop;
+  return '**' || case when v_n + v_more = 0 then '✅' else '❌' end || ' Weekdoel niet gehaald · week ' || to_char(p_week, 'IW') || '** · '
+    || to_char(p_week, 'DD/MM') || ' t.e.m. ' || to_char(p_week + 6, 'DD/MM')
+    || case when v_n + v_more = 0 then E'\nIedereen haalde het weekdoel. Grazie mille! 🎉'
+            else v_lines || case when v_more > 0 then E'\n… en nog ' || v_more || ' collega''s' else '' end end;
+end $$;
+
+-- het bericht van één week plaatsen in #niet-gehaald. Geeft het antwoord van Discord terug (status, content).
+create or replace function _niet_gehaald_post(p_week date, out status int, out content text)
+language plpgsql security definer set search_path = public as $$
+declare v_cid text;
+begin
+  select channel_id into v_cid from discord_channels where channel = 'niet-gehaald';
+  if v_cid is null or not exists (select 1 from discord_bot) then status := 0; content := 'Geen bot of geen kanaal voor #niet-gehaald'; return; end if;
+  select d.status, d.content into status, content from _discord_api('POST', '/channels/' || v_cid || '/messages',
+    jsonb_build_object('content', _niet_gehaald_text(p_week), 'allowed_mentions', jsonb_build_object('parse', '[]'::jsonb))) d;
+end $$;
+
+-- elk kwartier (pg_cron falcone-weekdoel): is vorige week nog niet geplaatst, dan nu (dus maandag kort na middernacht).
+-- discord_channels.period = de laatste week die geplaatst is. Lukt het niet, dan volgt een nieuwe poging het volgende kwartier.
+create or replace function _niet_gehaald_sync() returns void
+language plpgsql security definer set search_path = public as $$
+declare v_cid text; v_period date; v_last date := _week_start(_today()) - 7; v_status int; v_content text;
+begin
+  select channel_id, period into v_cid, v_period from discord_channels where channel = 'niet-gehaald';
+  if v_cid is null or not exists (select 1 from discord_bot) then return; end if;
+  if v_period is not null and v_period >= v_last then return; end if;
+  if (select coalesce(week_goal, 0) = 0 and coalesce(week_deliveries, 0) = 0 from settings where id) then return; end if;
+  select p.status, p.content into v_status, v_content from _niet_gehaald_post(v_last) p;
+  update discord_channels set
+    period = case when v_status between 200 and 299 then v_last else period end,
+    message_id = case when v_status between 200 and 299 then v_content::jsonb ->> 'id' else message_id end,
+    last_code = v_status, last_request = null, last_ts = now(),
+    last_error = case when v_status between 200 and 299 then null else left(v_content, 300) end
+  where channel = 'niet-gehaald';
+exception when others then
+  null;   -- Discord mag nooit iets tegenhouden
 end $$;
 
 -- ---------- openstaande betalingen ----------
@@ -1731,6 +1787,7 @@ begin
                              when 'prioriteiten' then 'elke prioriteit die verandert (Urgent, Niet maken, …).'
                              when 'afwezigheid' then 'alle afwezigheidsmeldingen, en of ze goedgekeurd zijn.'
                              when 'warns' then 'elke warn (met een ping naar die persoon) en elke ingetrokken warn.'
+                             when 'niet-gehaald' then 'elke maandag wie zijn weekdoel van vorige week niet haalde.'
                              else 'voorraad, producten, personeel en instellingen'
                                   || case when not exists (select 1 from discord_channels where channel = 'prioriteiten') then ', prioriteiten' else '' end
                                   || case when not exists (select 1 from discord_channels where channel = 'warns') then ', warns' else '' end
@@ -2236,7 +2293,7 @@ begin
     end if;
     if jsonb_typeof(v_d -> 'channels') = 'object' then
       for v_k, v_v in select * from jsonb_each_text(v_d -> 'channels') loop
-        if v_k not in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links', 'afwezig', 'loon', 'promo', 'outfit', 'leveringen', 'leveringen-logs', 'gastvrijheid') then continue; end if;
+        if v_k not in ('productie-logs', 'uitbetalingen', 'prioriteiten', 'beheer-logs', 'afwezigheid', 'ledenlijst', 'warns', 'weekdoel', 'overzicht', 'regels', 'openstaand', 'links', 'afwezig', 'loon', 'promo', 'outfit', 'leveringen', 'leveringen-logs', 'gastvrijheid', 'niet-gehaald') then continue; end if;
         v_v := trim(coalesce(v_v, ''));
         if v_v = '' then
           delete from discord_channels where channel = v_k;
@@ -2291,6 +2348,7 @@ begin
   if v_d is not null then perform _outfit_sync(); end if;  -- nieuw kanaal → werkkleding meteen plaatsen
   perform _leveringen_sync();   -- nieuw kanaal of andere uitbetaling per levering → uitleg bijwerken (enkel als er iets veranderde)
   if v_d is not null then perform _gastvrijheid_sync(); end if;   -- nieuw kanaal → klantvriendelijkheid meteen plaatsen
+  if v_d is not null then perform _niet_gehaald_sync(); end if;   -- nieuw kanaal → wie vorige week het weekdoel niet haalde meteen plaatsen
   if v_roles or v_d ? 'token' then perform _warn_roles_sync_all(true); end if;   -- rollen (opnieuw) geven aan wie warns heeft
 end $$;
 
@@ -2531,7 +2589,7 @@ create trigger entries_openstaand after update of payout_id on entries for each 
 do $$ begin
   perform cron.schedule('falcone-ledenlijst', '*/15 * * * *', 'select public._ledenlijst_sync()');
   perform cron.schedule('falcone-warn-rollen', '5 * * * *', 'select public._warn_roles_sync_all()');   -- vervallen warns → rol eraf
-  perform cron.schedule('falcone-weekdoel', '*/15 * * * *', 'select public._weekdoel_sync(); select public._weekdoel_herinnering_sync()');   -- maandag: nieuwe week, nieuw bericht; herinnering bijwerken (afwezigheden)
+  perform cron.schedule('falcone-weekdoel', '*/15 * * * *', 'select public._weekdoel_sync(); select public._weekdoel_herinnering_sync(); select public._niet_gehaald_sync()');   -- maandag: nieuwe week, nieuw bericht; herinnering bijwerken (afwezigheden)
   perform cron.schedule('falcone-overzicht', '* * * * *', 'select public._overzicht_sync()');     -- elke minuut (enkel als er iets veranderde)
   perform cron.schedule('falcone-openstaand', '* * * * *', 'select public._openstaand_sync()');   -- elke minuut (enkel als er iets veranderde)
   perform cron.schedule('falcone-afwezig', '*/15 * * * *', 'select public._afwezig_sync()');   -- nieuwe dag: wie nu afwezig is verandert
@@ -2603,6 +2661,9 @@ revoke execute on function _weekdoel_herinnering(boolean) from public, anon, aut
 revoke execute on function _weekdoel_herinnering_sync() from public, anon, authenticated;
 revoke execute on function _herinnering_open(date, uuid[]) from public, anon, authenticated;
 revoke execute on function _herinnering_text(date, uuid[]) from public, anon, authenticated;
+revoke execute on function _niet_gehaald_text(date) from public, anon, authenticated;
+revoke execute on function _niet_gehaald_post(date) from public, anon, authenticated;
+revoke execute on function _niet_gehaald_sync() from public, anon, authenticated;
 revoke execute on function _weekdoel_trigger() from public, anon, authenticated;
 revoke execute on function _openstaand_text() from public, anon, authenticated;
 revoke execute on function _openstaand_sync(boolean) from public, anon, authenticated;

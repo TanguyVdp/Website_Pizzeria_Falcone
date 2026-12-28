@@ -133,3 +133,4 @@ De bot staat in de ledenlijst als *offline*. Dat is normaal: hij post enkel beri
   Zet daarna bij **Personeel** iedereen op de juiste rol: koks kunnen geen leveringen meer invullen.
 - **Weekdoelen blijven staan + betere zaterdag-herinnering** (oude weekdoelen blijven in #weekdoel staan en worden één keer teruggezet; de herinnering probeert opnieuw tot ze verstuurd is, en wie daarna zijn doel haalt verdwijnt eruit): draai één keer `supabase/update-weekdoel-herstel.sql` (na `update-weekdoel-herinnering.sql`).
   Nakijken of de herinnering gelopen is: `supabase/check-herinnering.sql`.
+- **#niet-gehaald** (elke maandag wie zijn weekdoel van vorige week niet haalde, zonder tag): draai één keer `supabase/update-niet-gehaald.sql` (na `update-weekdoel-herstel.sql`). Het kanaal staat erin, en alle voorbije weken worden één keer geplaatst.

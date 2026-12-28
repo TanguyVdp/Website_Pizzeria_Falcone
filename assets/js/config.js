@@ -116,6 +116,7 @@ App.DISCORD_CHANNELS = [
   { id: 'ledenlijst',     group: 'Team', hint: 'Eén bericht met het hele team (aanwezig / afwezig), wordt automatisch bijgewerkt' },
   { id: 'weekdoel',       group: 'Team', hint: 'Eén bericht per week met wie het weekdoel haalde, wordt bijgewerkt telkens iemand het haalt' },
   { id: 'overzicht',      group: 'Team', hint: 'Eén bericht per week met hoeveel er al gemaakt is (totaal, per product, top 3, per dag), elke minuut bijgewerkt' },
+  { id: 'niet-gehaald',   group: 'Team', hint: 'Elke maandag één kort bericht met wie zijn weekdoel van vorige week niet haalde (zonder tag). Afwezig gemeld telt niet mee' },
   { id: 'openstaand',     group: 'Team', hint: 'Eén bericht met wie nog geld moet krijgen (per persoon het openstaande bedrag), bijgewerkt bij elke invoer en uitbetaling' },
   { id: 'regels',         group: 'Team', hint: 'Eén bericht met de huisregels (met de banner), wordt bijgewerkt als je de regels aanpast' },
   { id: 'afwezig',        group: 'Team', hint: 'Eén bericht met wie nu afwezig is en wie binnenkort (komende 14 dagen), de bot werkt het zelf bij. "Momenteel niemand afwezig" als er niemand is' },
