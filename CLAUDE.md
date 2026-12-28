@@ -68,9 +68,13 @@ bezorger leveringen, Sr. Kok en leiding stuks óf leveringen (één van de twee 
 - Weekdoel = `weekGoal` stuks gemaakt (productie) en/of `weekDeliveries` leveringen (aantal ingevulde leveringen, SQL `week_deliveries`, standaard 25),
   per rol (`goals`); `L.weekProgress(memberId)` → { made, lev, goal, levGoal, either, done }. KPI "Deze week gemaakt" toont x / weekGoal (`L.weekGoal()`) + een regel x / 10 leveringen, overzicht heeft ook "Productie per week" (`L.weekly(n)`).
   Discord `#weekdoel` = één bericht per week (`discord_channels.period` = maandag) dat `_weekdoel_sync()` bewerkt via `http` als er iemand
-  bij komt die het doel haalde (trigger op entries + pg_cron elk kwartier); nieuwe week → oud bericht verwijderd, nieuw bericht (`_week_msg_cleanup` ruimt achtergebleven oude weekberichten van de bot op).
-  Zaterdag 18:00 (Brussel) tagt `_weekdoel_herinnering()` in `#weekdoel` wie zijn doel nog niet haalde (niet wie die week goedgekeurd afwezig is), pg_cron `0 16,17 * * 6` UTC;
-  `_week_msg_cleanup` ruimt herinneringen van vorige weken op. Live: `supabase/update-weekdoel-herinnering.sql`.
+  bij komt die het doel haalde (trigger op entries + pg_cron elk kwartier); nieuwe week → het bericht van vorige week blijft staan als "afgesloten" (PATCH met `p_final`), nieuw bericht voor deze week.
+  `_week_msg_cleanup('weekdoel')` verwijdert enkel een dubbel bericht van deze week en oude herinneringen (bij `#overzicht` gaan oude weekoverzichten wel weg).
+  Zaterdag vanaf 18:00 (Brussel) tagt `_weekdoel_herinnering()` in `#weekdoel` wie zijn doel nog niet haalde (`_herinnering_open`: niet wie die week goedgekeurd afwezig is),
+  één keer per week; pg_cron `*/15 16-22 * * 6` UTC probeert opnieuw tot het gelukt is. Tabel `weekdoel_herinneringen` (week, message_id, members = wie getagd werd,
+  last_code/last_error) = bewijs per week. `_weekdoel_herinnering_sync()` (trigger op entries + cron `falcone-weekdoel`) PATCHt het bericht: wie zijn doel intussen haalde,
+  valt weg (`_herinnering_text(week, members)`), zonder opnieuw te taggen. Nakijken: `supabase/check-herinnering.sql`.
+  Live: `supabase/update-weekdoel-herinnering.sql` en daarna `supabase/update-weekdoel-herstel.sql` (zet ook eenmalig de oude weekdoelen terug).
   `#overzicht` = idem met hoeveel er die week gemaakt is (`_overzicht_text`, pg_cron elke minuut, enkel PATCH als de tekst veranderde).
   Beide via `_week_msg_sync(kanaal)` / `_week_msg_text`; `_week_msg_body` = embed met banner `assets/img/<kanaal>-banner.png` + embed met de tekst. Kanaal-ID ook instelbaar vanop de pagina zelf: `C.dcChannel(kanaal)` + `C.mountDcChannel(el)`.
 - `#openstaand` = één bericht met wie nog geld moet krijgen (per persoon het niet-uitbetaalde bedrag, hoogste eerst): `_openstaand_text()` /
