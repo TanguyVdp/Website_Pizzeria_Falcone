@@ -75,8 +75,8 @@ bezorger leveringen, Sr. Kok en leiding stuks óf leveringen (één van de twee 
   last_code/last_error) = bewijs per week. `_weekdoel_herinnering_sync()` (trigger op entries + cron `falcone-weekdoel`) PATCHt het bericht: wie zijn doel intussen haalde,
   valt weg (`_herinnering_text(week, members)`), zonder opnieuw te taggen. Nakijken: `supabase/check-herinnering.sql`.
   Live: `supabase/update-weekdoel-herinnering.sql` en daarna `supabase/update-weekdoel-herstel.sql` (zet ook eenmalig de oude weekdoelen terug).
-  `#niet-gehaald` = elke maandag één kort bericht (zonder tag) met wie zijn weekdoel van vorige week niet haalde: `_niet_gehaald_text(week)` (zelfde regels als `_herinnering_open`, + `joined_at` vóór het einde van de week),
-  `_niet_gehaald_post` / `_niet_gehaald_sync()` (cron `falcone-weekdoel`, `discord_channels.period` = laatst geplaatste week). Live: `supabase/update-niet-gehaald.sql` (plaatst ook eenmalig alle voorbije weken).
+  `#niet-gehaald` = elke maandag één bericht met wie zijn weekdoel van vorige week niet haalde, per rol zoals de ledenlijst (@ zonder melding, "Week 52 · van 21/12 tot 27/12"): `_niet_gehaald_text(week)` (zelfde regels als `_herinnering_open`, + `joined_at` vóór het einde van de week),
+  `_niet_gehaald_post` / `_niet_gehaald_sync()` (cron `falcone-weekdoel`, `discord_channels.period` = laatst geplaatste week). Live: `supabase/update-niet-gehaald.sql` (plaatst ook eenmalig alle voorbije weken), opmaak: `supabase/update-niet-gehaald-opmaak.sql`.
   `#overzicht` = idem met hoeveel er die week gemaakt is (`_overzicht_text`, pg_cron elke minuut, enkel PATCH als de tekst veranderde).
   Beide via `_week_msg_sync(kanaal)` / `_week_msg_text`; `_week_msg_body` = embed met banner `assets/img/<kanaal>-banner.png` + embed met de tekst. Kanaal-ID ook instelbaar vanop de pagina zelf: `C.dcChannel(kanaal)` + `C.mountDcChannel(el)`.
 - `#openstaand` = één bericht met wie nog geld moet krijgen (per persoon het niet-uitbetaalde bedrag, hoogste eerst): `_openstaand_text()` /

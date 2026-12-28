@@ -901,27 +901,45 @@ begin
 end $$;
 
 -- ---------- weekdoel niet gehaald ----------
--- elke maandag één kort bericht in #niet-gehaald: wie zijn weekdoel van vorige week niet haalde (zonder tag).
+-- elke maandag één bericht in #niet-gehaald: wie zijn weekdoel van vorige week niet haalde, per rol zoals de ledenlijst (met @, maar zonder melding).
 -- Zelfde regels als de herinnering (_herinnering_open): enkel actieve leden met een doel volgens hun rol, wie die week goedgekeurd
 -- afwezig was telt niet mee, en wie pas na die week begon (joined_at) ook niet.
 create or replace function _niet_gehaald_text(p_week date) returns text
 language plpgsql stable security definer set search_path = public as $$
 declare
   v_end timestamptz := (p_week + 7)::timestamp at time zone 'Europe/Brussels';
-  v_lines text := ''; v_line text; v_n int := 0; v_more int := 0; r record;
+  v_goal int := coalesce((select week_goal from settings where id), 0);
+  v_levg int := coalesce((select week_deliveries from settings where id), 0);
+  v_lines text := ''; v_line text; v_role text; v_n int := 0; v_more int := 0; v_team int; r record;
 begin
-  for r in select o.* from _herinnering_open(p_week) o join members m on m.id = o.member_id where m.joined_at < v_end loop
-    v_line := E'\n- **' || r.name || '** · '
-      || concat_ws(' of ', case when r.goal > 0 then _num(r.made) || ' / ' || _num(r.goal) || ' stuks' end,
-                           case when r.lev > 0 then r.levs || ' / ' || r.lev || ' leveringen' end);
-    if char_length(v_lines) + char_length(v_line) > 1700 then v_more := v_more + 1; continue; end if;
+  -- per rol (zoals de ledenlijst), binnen een rol op naam
+  for r in select o.*, m.role from _herinnering_open(p_week) o join members m on m.id = o.member_id
+           where m.joined_at < v_end
+           order by array_position(array['eigenaar', 'mede-eigenaar', 'sr-manager', 'manager', 'sr-kok', 'kok', 'bezorger'], m.role), lower(o.name) loop
+    v_line := case when r.role is distinct from v_role
+                   then E'\n\n**' || _role_emoji(r.role) || ' ' || coalesce((select case when count(*) = 1 then _role_label(r.role) else _role_plural(r.role) end
+                          from _herinnering_open(p_week) x join members y on y.id = x.member_id where y.role = r.role and y.joined_at < v_end), r.role) || '**'
+                   else '' end
+      || E'\n' || r.name || case when r.discord_id ~ '^\d{17,20}$' then ' · <@' || r.discord_id || '>' else '' end
+      || E'\n-# ' || concat_ws(' · ', case when r.goal > 0 then _num(r.made) || ' / ' || _num(r.goal) || ' stuks' end,
+                                     case when r.lev > 0 then r.levs || ' / ' || r.lev || ' leveringen' end);
+    if char_length(v_lines) + char_length(v_line) > 1600 then v_more := v_more + 1; continue; end if;
     v_lines := v_lines || v_line;
+    v_role := r.role;
     v_n := v_n + 1;
   end loop;
-  return '**' || case when v_n + v_more = 0 then '✅' else '❌' end || ' Weekdoel niet gehaald · week ' || to_char(p_week, 'IW') || '** · '
-    || to_char(p_week, 'DD/MM') || ' t.e.m. ' || to_char(p_week + 6, 'DD/MM')
-    || case when v_n + v_more = 0 then E'\nIedereen haalde het weekdoel. Grazie mille! 🎉'
-            else v_lines || case when v_more > 0 then E'\n… en nog ' || v_more || ' collega''s' else '' end end;
+  -- met hoeveel waren ze: actief, begonnen voor het einde van de week, met een doel, niet goedgekeurd afwezig
+  select count(*) into v_team from members m
+  where m.active and m.joined_at < v_end
+    and (('maken' = any(_goals(m.role)) and v_goal > 0) or ('leveren' = any(_goals(m.role)) and v_levg > 0))
+    and not exists (select 1 from absences a where a.member_id = m.id and a.status = 'goedgekeurd'
+                    and a.date_from <= p_week + 6 and a.date_to >= p_week);
+  return '## ' || case when v_n + v_more = 0 then '✅' else '❌' end || ' Weekdoel niet gehaald'
+    || E'\n**Week ' || to_char(p_week, 'IW') || '** · van ' || to_char(p_week, 'DD/MM') || ' tot ' || to_char(p_week + 6, 'DD/MM')
+    || case when v_n + v_more = 0 then E'\n\nIedereen haalde het weekdoel. Grazie mille! 🎉'
+            else v_lines || case when v_more > 0 then E'\n\n… en nog ' || v_more || ' collega''s' else '' end end
+    || E'\n\n-# ' || (v_n + v_more) || ' van de ' || v_team || ' collega''s haalde' || case when v_n + v_more = 1 then '' else 'n' end
+    || ' het weekdoel niet · wie afwezig gemeld was telt niet mee';
 end $$;
 
 -- het bericht van één week plaatsen in #niet-gehaald. Geeft het antwoord van Discord terug (status, content).
